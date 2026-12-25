@@ -197,9 +197,32 @@ function frame(x, l) {
   return {film: F.title_en, scene: s.title, on_screen: (S.shots[x.id] || {}).action || x.action, terms: s.words.map(w => ({grc: w[0], en: w[2]})),
           before: all.slice(Math.max(0, k - 3), Math.max(0, k)).map(say), after: k < 0 ? [] : all.slice(k + 1, k + 3).map(say)};
 }
+// Getting a key without typing one: OpenRouter's sign-in (OAuth with PKCE). The page sends you to openrouter.ai, you
+// press Authorize, and it sends you back with a code that is exchanged here for a key made for this page.
+const VERIFIER = "shoot:openrouter-verifier", b64 = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+async function signIn() {
+  const verifier = b64(crypto.getRandomValues(new Uint8Array(32))), challenge = b64(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)));
+  localStorage.setItem(VERIFIER, verifier);
+  location.href = "https://openrouter.ai/auth?callback_url=" + encodeURIComponent(location.origin + location.pathname) + "&code_challenge=" + challenge + "&code_challenge_method=S256";
+}
+async function signedIn() {            // on coming back from OpenRouter: trade the code for a key, and take the code out of the address
+  const q = new URLSearchParams(location.search), code = q.get("code"), verifier = localStorage.getItem(VERIFIER);
+  if (!code || !verifier) return;
+  history.replaceState(null, "", location.pathname); localStorage.removeItem(VERIFIER);
+  try {
+    const r = await fetch("https://openrouter.ai/api/v1/auth/keys", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({code, code_verifier: verifier, code_challenge_method: "S256"})});
+    const d = await r.json(); if (!r.ok || !d.key) throw new Error((d.error && d.error.message) || ("OpenRouter answered " + r.status));
+    localStorage.setItem(AIKEY, d.key); alert("Signed in with OpenRouter. AI checking is ready on this device.");
+  } catch (err) { alert("OpenRouter sign-in did not finish: " + err.message); }
+}
+function getKey() {            // false: none yet (and perhaps on the way to OpenRouter to get one)
+  const key = localStorage.getItem(AIKEY); if (key) return key;
+  if (location.protocol === "https:" && confirm("AI checking uses your OpenRouter account.\n\nOK: sign in with OpenRouter (one tap, nothing to type). Anything you are typing in an open editor is lost, so save it first.\nCancel: paste a key instead.")) { signIn(); return false; }
+  const k = (prompt("Paste an OpenRouter API key (openrouter.ai/keys). It is kept in this browser only and sent only to OpenRouter.") || "").trim();
+  if (k) localStorage.setItem(AIKEY, k); return k || false;
+}
 async function ai(task, payload) {
-  let key = localStorage.getItem(AIKEY);
-  if (!key) { key = (prompt("AI checking needs an OpenRouter API key (openrouter.ai/keys). It is kept in this browser only and sent only to OpenRouter.\n\nPaste the key:") || "").trim(); if (!key) return null; localStorage.setItem(AIKEY, key); }
+  const key = getKey(); if (!key) return null;
   const r = await fetch("https://openrouter.ai/api/v1/chat/completions", {method: "POST", headers: {"Authorization": "Bearer " + key, "Content-Type": "application/json"},
     body: JSON.stringify({model: MODEL, max_tokens: 1500, messages: [{role: "system", content: RULES + task}, {role: "user", content: JSON.stringify(payload)}]})});
   const d = await r.json().catch(() => ({}));
@@ -308,9 +331,9 @@ function takeLog() {          // every take with the script it was filmed with
 }
 $("bOrder").onclick = () => { order = order === "story" ? "place" : "story"; draw(); };
 $("bMac").onclick = () => { S.macrons = !S.macrons; save(); draw(); };
-$("bKey").onclick = () => { const has = !!localStorage.getItem(AIKEY);
-  const k = prompt(has ? "An OpenRouter key is saved in this browser. Paste a new one to replace it, or leave empty and press OK to forget it." : "Paste an OpenRouter API key (openrouter.ai/keys). It is kept in this browser only and sent only to OpenRouter.");
-  if (k === null) return; if (k.trim()) localStorage.setItem(AIKEY, k.trim()); else localStorage.removeItem(AIKEY); };
+$("bKey").onclick = () => {
+  if (localStorage.getItem(AIKEY)) { if (confirm("This device is set up for AI checking. Forget its OpenRouter key?")) localStorage.removeItem(AIKEY); }
+  else getKey(); };
 $("bPrint").onclick = () => window.print();
 $("bExport").onclick = () => {
   const data = {film: F.id, version: F.version, saved: new Date().toISOString(), changes: changes(), takes: takeLog(), state: S};
@@ -323,6 +346,7 @@ $("file").onchange = async e => { const f = e.target.files[0]; if (!f) return;
     if (!confirm("Replace the takes and script changes on this device with the ones in this file?")) return; localStorage.setItem(KEY, JSON.stringify(d.state)); S = load(); draw(); }
   catch (err) { alert("Could not read that file: " + err.message); } e.target.value = ""; };
 $("bReset").onclick = () => { if (confirm("Clear every take, tick and script change on this device? Export first if you want to keep them.")) { S = BLANK(); open = null; save(); draw(); } };
+signedIn();
 window.addEventListener("beforeprint", () => document.querySelectorAll("details").forEach(d => d.open = true));
 draw();
 </script>
