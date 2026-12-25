@@ -186,16 +186,25 @@ The Greek is Koine: the plain everyday Greek of the first centuries AD, as in th
 Write polytonic Greek with full accents and breathings. Lines are spoken aloud while doing the action: keep them short and plain.
 Answer with one JSON object and nothing else.`;
 const CHECK = `
-Task: check the line "line.grc" against its English "line.en". Judge grammar, accents, idiom, whether it says what the English says, and whether it fits the lines around it.
+Task: check the line "line.grc" against its English "line.en". Judge grammar, accents, idiom, whether it says what the English says, and whether it fits the scene ("scene_lines" has every line of the scene in order, with this line's place marked), the speaker, and what is on screen.
+"original" is the line as first written, which passed a corpus check: if the line now differs from it, say in the summary whether the change is sound and whether anything was lost; do not prefer the original merely because it is the original. "filmed_so_far" lists wordings already filmed in earlier takes.
 JSON: {"verdict": "sound" | "minor" | "problem", "summary": one sentence, "issues": [{"part": the Greek words concerned, "problem": what is wrong in plain English, "fix": the corrected Greek}], "suggestion": null or {"grc": the whole line corrected, "en": its English}}. Give a suggestion only if something should change.`;
 const TO_GREEK = `
-Task: put "english" into Koine Greek for this place in the film. If "current_greek" is given, stay close to it where it is already right.
+Task: put "english" into Koine Greek for this place in the film, to be said by "speaker" while "shot.on_screen" happens. If "current_greek" is given, stay close to it where it is already right; "original" is the line as first written and corpus-checked, a good model of the film's style. Match the wording of the other lines in "scene_lines" for things already named.
 JSON: {"grc": the Greek line, "en": a close English rendering of your Greek, "note": one sentence on any choice worth knowing}.`;
-function frame(x, l) {
-  const s = F.scenes.find(s => s.shots.includes(x)), all = s.shots.flatMap(o => linesOf(o).map(lineNow)).filter(o => !o.del), k = all.findIndex(o => o.id === l.id);
-  const say = o => ({speaker: o.who === "L" ? "teacher" : "belayer", grc: o.plain, en: o.en});
-  return {film: F.title_en, scene: s.title, on_screen: (S.shots[x.id] || {}).action || x.action, terms: s.words.map(w => ({grc: w[0], en: w[2]})),
-          before: all.slice(Math.max(0, k - 3), Math.max(0, k)).map(say), after: k < 0 ? [] : all.slice(k + 1, k + 3).map(say)};
+function frame(x, l, raw) {          // everything the model is told about the place of a line in the film
+  const s = F.scenes.find(s => s.shots.includes(x)), say = o => ({speaker: o.who === "L" ? "teacher" : "belayer", grc: o.plain, en: o.en});
+  const seen = new Set(), terms = [];
+  for (const sc of [s, ...F.scenes]) for (const w of sc.words) if (!seen.has(w[0])) { seen.add(w[0]); terms.push({grc: w[0], en: w[2], scene: sc.title}); }
+  const filmed = takesOf(x).versions.map((v, k) => ({script: "s" + (k + 1), takes: takesOf(x).list.map((tk, j) => tk.v === k ? j + 1 : 0).filter(Boolean), line: (v.find(o => o.id === l.id) || {}).grc || null})).filter(o => o.takes.length);
+  return {film: F.title_en, about: "One teacher (Matthew) speaks to the camera, addressing the viewers in the plural (ὑμεῖς), and climbs. His friend, the cameraman, belays him and gives only the short replies to the climbing calls.",
+          scene: s.title, scenes_of_the_film: F.scenes.map(o => o.title),
+          shot: {id: x.id, framing: x.size + ", " + x.angle, on_screen: (S.shots[x.id] || {}).action || x.action, note: x.note || null},
+          speaker: l.who === "L" ? "teacher" : "belayer",
+          scene_lines: s.shots.flatMap(o => linesOf(o).map(lineNow).filter(q => !q.del).map(q => q.id === l.id ? {this_line: true} : {shot: o.id, ...say(q)})),
+          terms,
+          original: raw.added ? null : {grc: raw.grc, en: raw.en, note: "the line as first written; it passed a check against a corpus of classical and Koine Greek"},
+          filmed_so_far: filmed};
 }
 // Getting a key without typing one: OpenRouter's sign-in (OAuth with PKCE). The page sends you to openrouter.ai, you
 // press Authorize, and it sends you back with a code that is exchanged here for a key made for this page.
@@ -224,20 +233,20 @@ function getKey() {            // false: none yet (and perhaps on the way to Ope
 async function ai(task, payload) {
   const key = getKey(); if (!key) return null;
   const r = await fetch("https://openrouter.ai/api/v1/chat/completions", {method: "POST", headers: {"Authorization": "Bearer " + key, "Content-Type": "application/json"},
-    body: JSON.stringify({model: MODEL, max_tokens: 1500, messages: [{role: "system", content: RULES + task}, {role: "user", content: JSON.stringify(payload)}]})});
+    body: JSON.stringify({model: MODEL, max_tokens: 2000, messages: [{role: "system", content: RULES + task}, {role: "user", content: JSON.stringify(payload)}]})});
   const d = await r.json().catch(() => ({}));
   if (r.status === 401) { localStorage.removeItem(AIKEY); throw new Error("OpenRouter refused the key; it has been forgotten, try again with a working one"); }
   if (!r.ok) throw new Error((d.error && d.error.message) || ("OpenRouter answered " + r.status));
   const t = d.choices[0].message.content; return JSON.parse(t.slice(t.indexOf("{"), t.lastIndexOf("}") + 1));
 }
-function aiTools(x, l, g, e) {            // the two AI buttons of the line editor, and where their answer is shown
+function aiTools(x, l, raw, g, e) {            // the two AI buttons of the line editor, and where their answer is shown
   const row = el("div", "row"), out = el("div", "ai"), busy = on => row.querySelectorAll("button").forEach(b => b.disabled = on);
   const run = async (label, fn) => { busy(true); out.textContent = label + "…"; try { await fn(); } catch (err) { out.textContent = ""; out.append(el("div", "bad", "AI: " + err.message)); } busy(false); };
   const offer = (grc, en, why) => { const b = el("div", "sug"); b.append(el("div", "g", grc), el("div", "e", en || "")); if (why) b.append(el("div", "why", why));
     b.append(btn("Use this", "mini", () => { g.value = grc; if (en) e.value = en; })); return b; };
   row.append(btn("Check with AI", "", () => run("Checking", async () => {
     if (!g.value.trim()) { out.textContent = "Write the Greek first, or use English → Greek."; return; }
-    const r = await ai(CHECK, {...frame(x, l), line: {grc: g.value.trim(), en: e.value.trim()}}); if (!r) { out.textContent = ""; return; }
+    const r = await ai(CHECK, {...frame(x, l, raw), line: {grc: g.value.trim(), en: e.value.trim()}}); if (!r) { out.textContent = ""; return; }
     out.textContent = ""; out.append(el("div", "verdict " + r.verdict, ({sound: "✓ Sound", minor: "△ Minor points", problem: "✗ Problem"}[r.verdict] || r.verdict) + (r.summary ? ": " + r.summary : "")));
     for (const i of r.issues || []) { const b = el("div", "issue"); b.append(el("span", "g", i.part || ""), el("div", "", i.problem || "")); if (i.fix) b.append(el("div", "g", "→ " + i.fix)); out.append(b); }
     if (r.suggestion && r.suggestion.grc) out.append(offer(r.suggestion.grc, r.suggestion.en, "Suggested line"));
@@ -245,7 +254,7 @@ function aiTools(x, l, g, e) {            // the two AI buttons of the line edit
   })));
   row.append(btn("English → Greek", "", () => run("Translating", async () => {
     if (!e.value.trim()) { out.textContent = "Write the English first."; return; }
-    const r = await ai(TO_GREEK, {...frame(x, l), english: e.value.trim(), current_greek: g.value.trim() || null}); if (!r) { out.textContent = ""; return; }
+    const r = await ai(TO_GREEK, {...frame(x, l, raw), english: e.value.trim(), current_greek: g.value.trim() || null}); if (!r) { out.textContent = ""; return; }
     out.textContent = ""; out.append(offer(r.grc, r.en, r.note));
   })));
   return [row, out];
@@ -265,7 +274,7 @@ function lineEditor(x, raw, l) {           // the form that replaces a line whil
   if (raw.added) row.append(btn("Remove line", "danger", () => { S.added[x.id] = S.added[x.id].filter(a => a !== raw); open = null; save(); draw(); }));
   else { row.append(btn("Cut line", "danger", () => { patch(l.id, "del", true); open = null; save(); draw(); }));
     if (l.changed) row.append(btn("Back to original", "", () => { S.lines[l.id] = {}; open = null; save(); draw(); })); }
-  f.append(w, g, e); if (!raw.added) f.append(el("div", "orig", "Original: " + raw.grc)); f.append(...aiTools(x, l, g, e), row);
+  f.append(w, g, e); if (!raw.added) f.append(el("div", "orig", "Original: " + raw.grc)); f.append(...aiTools(x, l, raw, g, e), row);
   setTimeout(() => g.focus(), 0); return f;
 }
 function drawShot(s, x) {
