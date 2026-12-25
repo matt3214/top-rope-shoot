@@ -217,7 +217,9 @@ function progress() {
 }
 // AI help. This page has no server, so the browser asks OpenRouter itself, with a key kept on this device only.
 // It judges from the model's knowledge of Greek: unlike the recording booth it cannot count forms in the corpus.
-const AIKEY = "shoot:openrouter-key", MODEL = "anthropic/claude-opus-5.5";
+// Two models. Checking and writing Greek goes to the strongest. The command bar goes to Jev Router (TypeSafe's Jev picks,
+// request by request, which model should answer): a command is mostly picking an intent and ids, and costs about a tenth of a cent.
+const AIKEY = "shoot:openrouter-key", MODEL = "anthropic/claude-opus-5.5", ROUTER = "typesafe/jev-router";
 const RULES = `You review lines of a short teaching film: a climbing lesson (top-roping at a gym) spoken entirely in Koine Greek.
 The Greek is Koine: the plain everyday Greek of the first centuries AD, as in the New Testament, the Septuagint, Epictetus and the documentary papyri, here as living speech. Prefer Koine words and constructions (ἵνα and ὅταν with the subjunctive, βλέπε μή, πάντοτε, λαλέω, ὑποκάτω, plain parataxis with καί) to Attic refinements. Use only words and forms attested in classical or Koine Greek; never Modern Greek. Modern things are named with attested words extended in meaning, and the film's own terms (given as "terms") are fixed: keep them.
 Write polytonic Greek with full accents and breathings. Lines are spoken aloud while doing the action: keep them short and plain.
@@ -291,16 +293,17 @@ function getKey() {            // false: none yet (and perhaps on the way to Ope
   const k = (prompt("Paste an OpenRouter API key (openrouter.ai/keys). It is kept in this browser only and sent only to OpenRouter.") || "").trim();
   if (k) localStorage.setItem(AIKEY, k); return k || false;
 }
-async function ai(task, payload, room) {
+async function ai(task, payload, room, model) {
   const key = getKey(); if (!key) return null;
   const sp = spend(); if (sp.budget && sp.cost >= sp.budget) throw new Error(`this device's AI budget of ${money(sp.budget)} is used up (${money(sp.cost)} spent). Raise it under "AI".`);
   const r = await fetch("https://openrouter.ai/api/v1/chat/completions", {method: "POST", headers: {"Authorization": "Bearer " + key, "Content-Type": "application/json"},
-    body: JSON.stringify({model: MODEL, max_tokens: room || 2000, messages: [{role: "system", content: RULES + task}, {role: "user", content: JSON.stringify(payload)}]})});
+    body: JSON.stringify({model: model || MODEL, max_tokens: room || 2000, messages: [{role: "system", content: RULES + task}, {role: "user", content: JSON.stringify(payload)}]})});
   const d = await r.json().catch(() => ({}));
   if (r.status === 401) { localStorage.removeItem(AIKEY); throw new Error("OpenRouter refused the key; it has been forgotten, try again with a working one"); }
   if (!r.ok) throw new Error((d.error && d.error.message) || ("OpenRouter answered " + r.status));
   const s = spend(); s.cost += (d.usage && +d.usage.cost) || 0; s.calls += 1; localStorage.setItem(SPEND, JSON.stringify(s)); meter();
-  const t = d.choices[0].message.content; return JSON.parse(t.slice(t.indexOf("{"), t.lastIndexOf("}") + 1));
+  const t = d.choices[0].message.content, o = JSON.parse(t.slice(t.indexOf("{"), t.lastIndexOf("}") + 1));
+  Object.defineProperty(o, "via", {value: {model: d.model, cost: (d.usage && +d.usage.cost) || 0}}); return o;
 }
 function aiTools(x, l, raw, g, e) {            // the two AI buttons of the line editor, and where their answer is shown
   const row = el("div", "row"), out = el("div", "ai"), busy = on => row.querySelectorAll("button").forEach(b => b.disabled = on);
@@ -523,6 +526,7 @@ function propose(r) {          // show what would be done; nothing changes until
   const out = []; if (r && r.reply) out.push(el("div", "reply", r.reply));
   if (good.length) { const ul = el("ul", "plan"); for (const a of good) { let t; try { t = INTENTS[a.intent].say(a); } catch (e) { t = a.intent; } ul.append(el("li", "", t)); } out.push(ul); }
   for (const b of bad) out.push(el("div", "bad", "Left out: " + b));
+  if (r && r.via) out.push(el("div", "dim", `Jev Router chose ${r.via.model || "a model"} · ${r.via.cost < 0.01 ? (r.via.cost * 100).toFixed(2) + "¢" : money(r.via.cost)}` + (good.some(a => a.lines || a.grc) ? " · new Greek is unchecked: open the line and use Check with AI" : "")));
   const row = el("div", "row");
   if (good.length) { const only = good.every(a => a.intent === "show");
     row.append(btn(only ? "Go" : "Apply", "on", () => { undo = only ? undo : JSON.stringify(S); let where = null; for (const a of good) { try { where = INTENTS[a.intent].run(a) || where; } catch (e) { alert("Could not do: " + a.intent + " (" + e.message + ")"); } }
@@ -532,7 +536,7 @@ function propose(r) {          // show what would be done; nothing changes until
 async function command() {
   const box = $("agentIn"), text = box.value.trim(); if (!text) return;
   $("agentGo").disabled = true; agentPanel([el("div", "reply", "Working out what to do…")]);
-  try { const r = await ai(AGENT, {request: text, film: outline()}, 3000); if (r) { propose(r); box.value = ""; } else agentPanel([]); }
+  try { const r = await ai(AGENT, {request: text, film: outline()}, 3000, ROUTER); if (r) { propose(r); box.value = ""; } else agentPanel([]); }
   catch (err) { agentPanel([el("div", "bad", "AI: " + err.message), btn("Close", "", () => agentPanel([]))]); }
   $("agentGo").disabled = false;
 }
