@@ -262,7 +262,13 @@ async function aiPanel() {
   const row = el("div", "row");
   row.append(btn("Start count again", "", () => { const n = spend(); localStorage.setItem(SPEND, JSON.stringify({cost: 0, calls: 0, budget: n.budget, since: new Date().toISOString().slice(0, 10)})); meter(); aiPanel(); }),
     btn("Sign out", "danger", () => { if (confirm("Forget this device's OpenRouter key?")) { localStorage.removeItem(AIKEY); meter(); agentPanel([]); } }), btn("Close", "", () => agentPanel([])));
-  out.push(row); agentPanel(out);
+  out.push(row);
+  const imp = impasses();
+  if (imp.length) { const d = el("details", "versions"); d.append(el("summary", "", `${imp.length} command${imp.length === 1 ? "" : "s"} the bar could not do, or that you threw away`));
+    for (const i of imp.slice().reverse()) { const r = el("div", "vhead"); r.append(el("b", "", i.kind), document.createTextNode(" · " + i.request)); d.append(r); if (i.missing || i.error || i.left_out) d.append(el("div", "dim", i.missing || i.error || i.left_out.join("; "))); }
+    const r2 = el("div", "row"); r2.append(btn("Copy list", "", async ev => { try { await navigator.clipboard.writeText(JSON.stringify(imp, null, 1)); ev.target.textContent = "Copied"; } catch (e) { alert("Could not copy; the list is also in Export."); } }),
+      btn("Clear list", "", () => { if (confirm("Clear the list of commands that did not work?")) { localStorage.removeItem(IMPASSES); aiPanel(); } })); d.append(r2); out.push(d); }
+  agentPanel(out);
   try {
     const h = {headers: {"Authorization": "Bearer " + key}}, k = (await (await fetch("https://openrouter.ai/api/v1/key", h)).json()).data || {};
     const parts = [`This key in all: ${money(k.usage)} used` + (k.usage_daily != null ? ` (${money(k.usage_daily)} today)` : "") + (k.limit != null ? `, limit ${money(k.limit)}, ${money(k.limit_remaining)} left` : ", no limit of its own")];
@@ -511,7 +517,11 @@ const AGENT = `
 Task: you are the command bar of this film's shot-list page. "request" is what the user typed. "film" is the film as it now stands: its scenes, each scene's shots in order, each shot's lines in order, and the takes recorded so far. Turn the request into the smallest list of actions that does it, using only these intents:
 ` + Object.entries(INTENTS).map(([k, v]) => `- ${k} {${v.fields}}: ${v.about}`).join("\n") + `
 Use the ids exactly as they are given in "film" (scene ids like S3, shot ids like 3B, line ids as given). Give only the fields that change. When the user wants new or changed spoken lines, write the Greek yourself, Koine as described above, with its English; the teacher speaks to the viewers in the plural. Directions (framing, camera, what is seen, notes) are written in English, the teacher called Matthew. If the request is a question, or cannot be done with these intents, return no actions and answer in "reply".
-JSON: {"actions": [{"intent": name, ...its fields}], "reply": one short sentence to the user saying what you propose, or the answer}`;
+JSON: {"actions": [{"intent": name, ...its fields}], "reply": one short sentence to the user saying what you propose, or the answer, "impasse": null, or one sentence naming what this page would have to be able to do for the request (set it whenever the request, or any part of it, could not be done with these intents; a plain question that you answered is not an impasse)}`;
+// Impasses: commands the bar could not carry out, or whose proposal was thrown away or undone. Kept on this device and put
+// in the export, as the list of what the page should learn to do next.
+const IMPASSES = "shoot:impasses", impasses = () => { try { return JSON.parse(localStorage.getItem(IMPASSES) || "[]"); } catch (e) { return []; } };
+function impasse(kind, request, more) { const l = impasses(); l.push({at: new Date().toISOString(), kind, request, ...more}); localStorage.setItem(IMPASSES, JSON.stringify(l.slice(-200))); }
 function outline() {          // the film as it now stands, compact, for the model to pick ids from
   return {title: F.title_en, speakers: {teacher: "Matthew, who teaches and climbs", belayer: "his friend the cameraman"}, scenes: F.scenes.map(s => { const v = sceneNow(s); return {id: s.id, title: v.title, place: v.where, equipment: v.kit,
     shots: shotsOf(s).map(x => { const w = shotNow(x), T = takesOf(x); return {id: x.id, ...(w.del ? {cut: true} : {}), framing: w.size, camera: w.angle, seen: w.action, ...(w.note ? {note: w.note} : {}), seconds: runOf(x),
@@ -521,24 +531,27 @@ function outline() {          // the film as it now stands, compact, for the mod
 let undo = null;
 function agentPanel(children) { const p = $("agentOut"); p.textContent = ""; p.append(...children); p.style.display = children.length ? "" : "none"; }
 function goTo(where) { if (!where) return; const n = where.shot ? document.querySelector(`[data-shot="${where.shot}"]`) : document.querySelector(`[data-scene="${where.scene}"]`); if (n) { n.scrollIntoView({behavior: "smooth", block: "center"}); n.classList.add("flash"); setTimeout(() => n.classList.remove("flash"), 1600); } }
-function propose(r) {          // show what would be done; nothing changes until Apply
+function propose(r, request) {          // show what would be done; nothing changes until Apply
   const good = [], bad = [];
   for (const a of (r && r.actions) || []) { const I = INTENTS[a && a.intent]; let why = I ? null : "unknown intent " + (a && a.intent); if (I) { try { why = I.check(a); } catch (e) { why = e.message; } } if (why) bad.push(why); else good.push(a); }
+  const seen = {reply: r && r.reply, actions: (r && r.actions) || [], model: r && r.via && r.via.model};
+  if (r && r.impasse) impasse("cannot", request, {...seen, missing: r.impasse}); else if (bad.length) impasse("left out", request, {...seen, left_out: bad});
   const out = []; if (r && r.reply) out.push(el("div", "reply", r.reply));
+  if (r && r.impasse) out.push(el("div", "dim", "Noted for later: " + r.impasse));
   if (good.length) { const ul = el("ul", "plan"); for (const a of good) { let t; try { t = INTENTS[a.intent].say(a); } catch (e) { t = a.intent; } ul.append(el("li", "", t)); } out.push(ul); }
   for (const b of bad) out.push(el("div", "bad", "Left out: " + b));
   if (r && r.via) out.push(el("div", "dim", `Jev Router chose ${r.via.model || "a model"} · ${r.via.cost < 0.01 ? (r.via.cost * 100).toFixed(2) + "¢" : money(r.via.cost)}` + (good.some(a => a.lines || a.grc) ? " · new Greek is unchecked: open the line and use Check with AI" : "")));
   const row = el("div", "row");
   if (good.length) { const only = good.every(a => a.intent === "show");
     row.append(btn(only ? "Go" : "Apply", "on", () => { undo = only ? undo : JSON.stringify(S); let where = null; for (const a of good) { try { where = INTENTS[a.intent].run(a) || where; } catch (e) { alert("Could not do: " + a.intent + " (" + e.message + ")"); } }
-      open = null; save(); draw(); agentPanel(only ? [] : [el("div", "reply", "Done."), (() => { const u = el("div", "row"); u.append(btn("Undo", "", () => { if (undo) { localStorage.setItem(KEY, undo); S = load(); undo = null; draw(); agentPanel([el("div", "reply", "Undone.")]); } }), btn("Close", "", () => agentPanel([]))); return u; })()]); goTo(where); })); }
-  row.append(btn(good.length ? "Discard" : "Close", "", () => agentPanel([]))); out.push(row); agentPanel(out);
+      open = null; save(); draw(); agentPanel(only ? [] : [el("div", "reply", "Done."), (() => { const u = el("div", "row"); u.append(btn("Undo", "", () => { if (undo) { impasse("undone", request, seen); localStorage.setItem(KEY, undo); S = load(); undo = null; draw(); agentPanel([el("div", "reply", "Undone.")]); } }), btn("Close", "", () => agentPanel([]))); return u; })()]); goTo(where); })); }
+  row.append(btn(good.length ? "Discard" : "Close", "", () => { if (good.length && !good.every(a => a.intent === "show")) impasse("discarded", request, seen); agentPanel([]); })); out.push(row); agentPanel(out);
 }
 async function command() {
   const box = $("agentIn"), text = box.value.trim(); if (!text) return;
   $("agentGo").disabled = true; agentPanel([el("div", "reply", "Working out what to do…")]);
-  try { const r = await ai(AGENT, {request: text, film: outline()}, 3000, ROUTER); if (r) { propose(r); box.value = ""; } else agentPanel([]); }
-  catch (err) { agentPanel([el("div", "bad", "AI: " + err.message), btn("Close", "", () => agentPanel([]))]); }
+  try { const r = await ai(AGENT, {request: text, film: outline()}, 3000, ROUTER); if (r) { propose(r, text); box.value = ""; } else agentPanel([]); }
+  catch (err) { if (!/budget/.test(err.message)) impasse("error", text, {error: err.message}); agentPanel([el("div", "bad", "AI: " + err.message), btn("Close", "", () => agentPanel([]))]); }
   $("agentGo").disabled = false;
 }
 $("agentGo").onclick = command; $("agentIn").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); command(); } });
@@ -547,7 +560,7 @@ $("bMac").onclick = () => { S.macrons = !S.macrons; save(); draw(); };
 $("bKey").onclick = aiPanel; $("meter").onclick = aiPanel;
 $("bPrint").onclick = () => window.print();
 $("bExport").onclick = () => {
-  const data = {film: F.id, version: F.version, saved: new Date().toISOString(), changes: changes(), takes: takeLog(), state: S};
+  const data = {film: F.id, version: F.version, saved: new Date().toISOString(), changes: changes(), takes: takeLog(), impasses: impasses(), state: S};
   const a = el("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 1)], {type: "application/json"}));
   a.download = `${F.id}-shoot-${data.saved.slice(0, 10)}.json`; a.click(); URL.revokeObjectURL(a.href);
 };
