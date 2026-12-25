@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Shot list</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gentium+Plus:ital,wght@0,400;0,700;1,400&display=swap">
+<style>
+:root{--ink:#16181d;--dim:#667085;--line:#d9dde3;--bg:#f6f7f9;--card:#fff;--m:#b45309;--b:#1d4ed8;--ok:#15803d;--ng:#b91c1c;--best:#a16207}
+*{box-sizing:border-box}
+html,body{max-width:100%;overflow-x:hidden}
+.shot,.line,.grc,.en,.action,.frame,label span{overflow-wrap:anywhere;min-width:0}
+body{margin:0;font:15px/1.45 system-ui,"Segoe UI",sans-serif;color:var(--ink);background:var(--bg)}
+header{position:sticky;top:0;z-index:5;background:var(--card);border-bottom:1px solid var(--line);padding:8px 12px}
+header h1{font-size:17px;margin:0 0 2px}
+header .sub{font-size:12px;color:var(--dim)}
+.bar{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+button{font:inherit;font-size:13px;padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);cursor:pointer}
+button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+main{max-width:860px;margin:0 auto;padding:10px 12px 80px}
+details{background:var(--card);border:1px solid var(--line);border-radius:10px;margin:8px 0;padding:8px 12px}
+summary{font-weight:600;cursor:pointer}
+ul{margin:6px 0;padding-left:20px}
+ul.check{list-style:none;padding-left:0}
+ul.check label{display:flex;gap:8px;align-items:flex-start;padding:3px 0}
+ul.check input{margin-top:3px;width:17px;height:17px;flex:none}
+h2{font-size:18px;margin:26px 0 2px;padding-top:8px;border-top:2px solid var(--ink)}
+h2 small,.where{font-weight:400;font-size:12.5px;color:var(--dim)}
+h3{font-size:11.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--dim);margin:10px 0 2px}
+.shot{background:var(--card);border:1px solid var(--line);border-radius:10px;margin:8px 0;padding:10px 12px}
+.shot.done{border-left:5px solid var(--ok)}
+.shot.best{border-left:5px solid var(--best)}
+.head{display:flex;gap:10px;align-items:baseline}
+.sid{font-weight:800;font-size:20px}
+.frame{font-size:12.5px;color:var(--dim);flex:1}
+.run{font-size:12px;color:var(--dim);white-space:nowrap}
+.action{margin:4px 0 6px}
+.note{font-size:13px;background:#fff7e6;border-left:3px solid #f0b429;padding:4px 8px;margin:4px 0;border-radius:4px}
+.line{margin:8px 0;padding-left:34px;position:relative}
+.who{position:absolute;left:0;top:3px;width:24px;text-align:center;font-weight:700;font-size:12px;border:1.5px solid var(--m);color:var(--m);border-radius:5px;line-height:18px}
+.who.B{border-color:var(--b);color:#fff;background:var(--b)}
+.grc{font:20px/1.4 "Gentium Plus","GFS Didot","Times New Roman",serif}
+.en{font-size:13.5px;color:var(--dim);font-style:italic}
+.changed .grc{background:#eefbf0}
+.was{font-size:12px;color:var(--dim);text-decoration:line-through}
+.del .grc,.del .en{text-decoration:line-through;opacity:.5}
+[contenteditable=true]{outline:1.5px dashed #9aa4b2;outline-offset:2px;border-radius:3px;min-height:1.3em}
+.tools{display:none;gap:6px;margin-top:3px}
+.editing .tools{display:flex}
+.tools button,.mini{font-size:12px;padding:3px 8px}
+.takes{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px;padding-top:8px;border-top:1px dashed var(--line)}
+.take{min-width:46px;font-weight:700;padding:8px 10px}
+.take.ok{border-color:var(--ok);color:var(--ok)}
+.take.best{background:var(--best);border-color:var(--best);color:#fff}
+.take.ng{border-color:var(--ng);color:var(--ng);text-decoration:line-through}
+input.notes{flex:1 1 100%;font:inherit;font-size:14px;padding:7px 9px;border:1px solid var(--line);border-radius:8px}
+.words{columns:2;column-gap:18px;font-size:13.5px}.words div{break-inside:avoid}.words span{font:17px "Gentium Plus","GFS Didot","Times New Roman",serif}
+.place{font-size:13px}.place b{display:inline-block;min-width:42px}
+.printonly{display:none}
+@media (min-width:700px){.words{columns:3}}
+@media print{
+ body{background:#fff;font-size:10pt}header{position:static;border:0;padding:0}.bar,.tools,.noprint{display:none!important}
+ main{max-width:none;padding:0}details,.shot{border:0;border-radius:0;padding:0;margin:4px 0}.shot{border-top:1px solid #999;padding-top:5px;break-inside:avoid}
+ .shot.done,.shot.best{border-left:0}h2{break-after:avoid}.grc{font-size:13pt}.sid{font-size:14pt}
+ .printonly{display:block}.boxes{font-size:15pt;letter-spacing:4px}.rule{border-bottom:1px dotted #777;height:20px}
+ input.notes{border:0;border-bottom:1px dotted #777;border-radius:0;padding:2px 0}
+ .take{padding:1px 6px;min-width:0}
+}
+</style>
+</head>
+<body>
+<header>
+ <h1 id="title"></h1><div class="sub" id="sub"></div>
+ <div class="bar">
+  <button id="bOrder"></button><button id="bMac"></button><button id="bEdit"></button>
+  <button id="bPrint">Print</button><button id="bExport">Export</button><button id="bImport">Import</button><button id="bReset">Reset</button>
+  <input type="file" id="file" accept="application/json" hidden>
+ </div>
+</header>
+<main id="app"></main>
+<script src="film.js"></script>
+<script>
+"use strict";
+const F = window.FILM, KEY = "shoot:" + F.id, BLANK = () => ({lines: {}, shots: {}, added: {}, takes: {}, checks: {}, macrons: true});
+let S = load(), editing = false, order = "story";
+function load() { try { return Object.assign(BLANK(), JSON.parse(localStorage.getItem(KEY) || "{}")); } catch (e) { return BLANK(); } }
+function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { alert("Could not save on this device: " + e.message); } }
+function el(tag, cls, text) { const x = document.createElement(tag); if (cls) x.className = cls; if (text != null) x.textContent = text; return x; }
+const $ = id => document.getElementById(id);
+const allShots = () => F.scenes.flatMap(s => s.shots.map(x => ({scene: s, shot: x})));
+
+// A line as it now stands: the original, with whatever has been changed on this device laid over it.
+function lineNow(l) {
+  const e = S.lines[l.id] || {};
+  return {id: l.id, who: e.who || l.who, en: e.en != null ? e.en : l.en, del: !!e.del, added: !!l.added,
+          grc: e.grc != null ? e.grc : (S.macrons && l.grc_m || l.grc), plain: e.grc != null ? e.grc : l.grc,
+          changed: e.grc != null || e.en != null || !!e.who, was: e.grc != null ? l.grc : null};
+}
+function linesOf(x) { return x.lines.concat(S.added[x.id] || []); }
+function runOf(x) {
+  const ls = linesOf(x).map(lineNow).filter(l => !l.del);
+  const secs = ls.reduce((t, l) => t + 1.35 + 0.075 * [...l.plain].filter(c => /\p{L}/u.test(c)).length, 2);
+  return Math.max(5, Math.ceil(secs));
+}
+function edit(node, get, set) {            // make a piece of text editable while the script is open for changes
+  if (!editing) return node;
+  node.contentEditable = "true"; node.spellcheck = false;
+  node.addEventListener("blur", () => { const t = node.textContent.trim(); if (t !== get()) { set(t); save(); draw(); } });
+  return node;
+}
+function patch(id, k, v) { (S.lines[id] = S.lines[id] || {})[k] = v; }
+function checklist(items, group) {
+  const ul = el("ul", "check");
+  items.forEach((t, k) => { const li = el("li"), lab = el("label"), c = el("input"); c.type = "checkbox"; const key = group + ":" + k;
+    c.checked = !!S.checks[key]; c.onchange = () => { S.checks[key] = c.checked; save(); }; lab.append(c, el("span", "", t)); li.append(lab); ul.append(li); });
+  return ul;
+}
+function drawTakes(box, x) {
+  box.textContent = "";
+  const T = S.takes[x.id] = S.takes[x.id] || {list: [], notes: ""};
+  T.list.forEach((st, k) => { const b = el("button", "take " + st, (k + 1) + (st === "best" ? " ★" : st === "ng" ? " ✗" : " ✓"));
+    b.title = "tap to change: good, best, no good";
+    b.onclick = () => { const next = {ok: "best", best: "ng", ng: "ok"}[st]; if (next === "best") T.list = T.list.map(s => s === "best" ? "ok" : s); T.list[k] = next; save(); drawTakes(box, x); mark(box.parentNode, x); progress(); };
+    box.append(b); });
+  const add = el("button", "noprint", "+ take"); add.onclick = () => { T.list.push("ok"); save(); drawTakes(box, x); mark(box.parentNode, x); progress(); };
+  box.append(add);
+  if (T.list.length) { const rm = el("button", "noprint mini", "− last"); rm.onclick = () => { T.list.pop(); save(); drawTakes(box, x); mark(box.parentNode, x); progress(); }; box.append(rm); }
+  if (!T.list.length) box.append(el("span", "printonly boxes", "☐☐☐☐"));
+  const n = el("input", "notes"); n.placeholder = "best take · clip name · notes"; n.value = T.notes || ""; n.oninput = () => { T.notes = n.value; save(); }; box.append(n);
+}
+function mark(card, x) { const l = (S.takes[x.id] || {list: []}).list; card.classList.toggle("best", l.includes("best")); card.classList.toggle("done", l.length > 0 && !l.includes("best")); }
+function progress() {
+  const all = allShots(), shot = all.filter(a => ((S.takes[a.shot.id] || {}).list || []).length).length, best = all.filter(a => ((S.takes[a.shot.id] || {}).list || []).includes("best")).length;
+  const secs = all.reduce((t, a) => t + runOf(a.shot), 0);
+  $("sub").textContent = `${F.title_en} · ${all.length} shots · ${shot} filmed · ${best} with a best take · about ${Math.floor(secs / 60)} min ${secs % 60} s of lines`;
+}
+function drawShot(s, x) {
+  const card = el("div", "shot"), head = el("div", "head"), ov = S.shots[x.id] || {};
+  head.append(el("span", "sid", x.id), el("span", "frame", `${x.size} · ${x.angle}`), el("span", "run", runOf(x) + " s +")); card.append(head);
+  card.append(edit(el("div", "action", ov.action != null ? ov.action : x.action), () => ov.action != null ? ov.action : x.action, t => { (S.shots[x.id] = S.shots[x.id] || {}).action = t; }));
+  if (x.note) card.append(el("div", "note", x.note));
+  for (const raw of linesOf(x)) {
+    const l = lineNow(raw), row = el("div", "line" + (l.changed || l.added ? " changed" : "") + (l.del ? " del" : ""));
+    const who = el("span", "who " + (l.who === "T" ? "B" : "M"), F.badges[l.who]);
+    if (editing) { who.style.cursor = "pointer"; who.title = "tap to change the speaker"; who.onclick = () => { const w = l.who === "L" ? "T" : "L"; if (raw.added) raw.who = w; else patch(l.id, "who", w); save(); draw(); }; }
+    row.append(who);
+    row.append(edit(el("div", "grc", l.grc), () => l.grc, t => { if (raw.added) raw.grc = t; else patch(l.id, "grc", t); }));
+    row.append(edit(el("div", "en", l.en), () => l.en, t => { if (raw.added) raw.en = t; else patch(l.id, "en", t); }));
+    if (l.was) row.append(el("div", "was", l.was));
+    const tools = el("div", "tools");
+    if (raw.added) { const d = el("button", "", "remove"); d.onclick = () => { S.added[x.id] = S.added[x.id].filter(a => a !== raw); save(); draw(); }; tools.append(d); }
+    else {
+      const d = el("button", "", l.del ? "put back" : "cut line"); d.onclick = () => { patch(l.id, "del", !l.del); save(); draw(); }; tools.append(d);
+      if (l.changed) { const u = el("button", "", "undo change"); u.onclick = () => { const keep = S.lines[l.id].del; S.lines[l.id] = keep ? {del: true} : {}; save(); draw(); }; tools.append(u); }
+    }
+    row.append(tools); card.append(row);
+  }
+  if (editing) { const t = el("div", "tools"), a = el("button", "", "+ line"); a.onclick = () => { (S.added[x.id] = S.added[x.id] || []).push({id: x.id + "+" + Date.now(), who: "L", grc: "…", en: "…", added: true}); save(); draw(); }; t.append(a); card.append(t); }
+  card.append(el("div", "printonly rule"));          // room to write a change by hand on the printed sheet
+  const takes = el("div", "takes"); card.append(takes); drawTakes(takes, x); mark(card, x);
+  return card;
+}
+function drawScene(s) {
+  const box = el("section"), h = el("h2", "", `${s.id.slice(1)} · ${s.title} `); h.append(el("small", "", `— ${s.where}`)); box.append(h);
+  if (s.kit && s.kit.length) { box.append(el("h3", "", "Equipment for this scene"), checklist(s.kit, "kit" + s.id)); }
+  for (const x of s.shots) box.append(drawShot(s, x));
+  if (s.words && s.words.length) { const d = el("details"), w = el("div", "words"); d.append(el("summary", "", "Words for what is in shot (optional)"));
+    for (const [g, gm, en] of s.words) { const r = el("div"); r.append(el("span", "", S.macrons ? gm : g), document.createTextNode(" " + en)); w.append(r); } d.append(w); box.append(d); }
+  return box;
+}
+function draw() {
+  const app = $("app"), y = window.scrollY; app.textContent = ""; document.body.classList.toggle("editing", editing);
+  document.title = F.title + " · shot list"; $("title").textContent = F.title;
+  $("bOrder").textContent = order === "story" ? "Order: story" : "Order: by place"; $("bMac").textContent = "Macrons"; $("bMac").classList.toggle("on", !!S.macrons);
+  $("bEdit").textContent = editing ? "Done editing" : "Edit script"; $("bEdit").classList.toggle("on", editing);
+  const who = el("details"); who.append(el("summary", "", "Who"), (() => { const u = el("ul"); for (const [k, v] of Object.entries(F.people)) { const li = el("li"); li.append(el("b", "", k + " "), document.createTextNode(v)); u.append(li); } return u; })());
+  const bring = el("details"); bring.append(el("summary", "", "Bring (whole shoot)"), checklist(F.kit, "bring"));
+  const rules = el("details"); rules.append(el("summary", "", "On every shot"), (() => { const u = el("ul"); F.rules.forEach(r => u.append(el("li", "", r))); return u; })());
+  const places = el("details"); places.append(el("summary", "", "Shooting order by place"));
+  const by = new Map(); for (const s of F.scenes) { if (!by.has(s.where)) by.set(s.where, []); by.get(s.where).push(s); }
+  for (const [w, ss] of by) { const p = el("div", "place"); p.append(el("b", "", ss.map(s => s.id.slice(1)).join(", ") + " "), document.createTextNode(w + ": " + ss.flatMap(s => s.shots.map(x => x.id)).join(" "))); places.append(p); }
+  app.append(who, bring, rules, places);
+  if (editing) app.append(el("div", "note", "Script open for changes: tap any Greek line, its English, or a shot's directions and type. Tap the M or B to change the speaker. Changes stay on this device until you export them."));
+  const scenes = order === "story" ? F.scenes : [...by.values()].flat();
+  for (const s of scenes) app.append(drawScene(s));
+  progress(); window.scrollTo(0, y);
+}
+function changes() {          // what differs from the script as published, in a form that can be read or merged back
+  const out = [];
+  for (const {scene, shot} of allShots()) {
+    for (const raw of linesOf(shot)) { const l = lineNow(raw);
+      if (raw.added) out.push({shot: shot.id, added: true, who: raw.who, grc: raw.grc, en: raw.en});
+      else if (l.del) out.push({line: l.id, shot: shot.id, cut: true, was: raw.grc});
+      else if (l.changed) out.push({line: l.id, shot: shot.id, who: l.who, was: raw.grc, grc: l.plain, was_en: raw.en, en: l.en}); }
+    if ((S.shots[shot.id] || {}).action != null) out.push({shot: shot.id, was_action: shot.action, action: S.shots[shot.id].action});
+  }
+  return out;
+}
+$("bOrder").onclick = () => { order = order === "story" ? "place" : "story"; draw(); };
+$("bMac").onclick = () => { S.macrons = !S.macrons; save(); draw(); };
+$("bEdit").onclick = () => { if (document.activeElement) document.activeElement.blur(); editing = !editing; draw(); };
+$("bPrint").onclick = () => window.print();
+$("bExport").onclick = () => {
+  const data = {film: F.id, version: F.version, saved: new Date().toISOString(), changes: changes(), state: S};
+  const a = el("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 1)], {type: "application/json"}));
+  a.download = `${F.id}-shoot-${data.saved.slice(0, 10)}.json`; a.click(); URL.revokeObjectURL(a.href);
+};
+$("bImport").onclick = () => $("file").click();
+$("file").onchange = async e => { const f = e.target.files[0]; if (!f) return;
+  try { const d = JSON.parse(await f.text()); if (d.film !== F.id || !d.state) throw new Error("not an export of this film");
+    if (!confirm("Replace the takes and script changes on this device with the ones in this file?")) return; S = Object.assign(BLANK(), d.state); save(); draw(); }
+  catch (err) { alert("Could not read that file: " + err.message); } e.target.value = ""; };
+$("bReset").onclick = () => { if (confirm("Clear every take, tick and script change on this device? Export first if you want to keep them.")) { S = BLANK(); save(); draw(); } };
+window.addEventListener("beforeprint", () => document.querySelectorAll("details").forEach(d => d.open = true));
+draw();
+</script>
+</body>
+</html>
