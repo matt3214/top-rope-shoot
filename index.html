@@ -229,6 +229,9 @@ const CHECK = `
 Task: check the line "line.grc" against its English "line.en". Judge grammar, accents, idiom, whether it says what the English says, and whether it fits the scene ("scene_lines" has every line of the scene in order, with this line's place marked), the speaker, and what is on screen.
 "original" is the line as first written, which passed a corpus check: if the line now differs from it, say in the summary whether the change is sound and whether anything was lost; do not prefer the original merely because it is the original. "filmed_so_far" lists wordings already filmed in earlier takes.
 JSON: {"verdict": "sound" | "minor" | "problem", "summary": one sentence, "issues": [{"part": the Greek words concerned, "problem": what is wrong in plain English, "fix": the corrected Greek}], "suggestion": null or {"grc": the whole line corrected, "en": its English}}. Give a suggestion only if something should change.`;
+const FILL = `
+Task: "line.grc" is a Greek line in which the writer has put English words wherever they did not know the Greek. Write the whole line in Koine, turning each English stretch into what a Koine speaker would naturally say there: idiomatic Greek that fits the grammar of the words around it (case, number, tense, word order), not a word-for-word rendering. Keep the writer's Greek as it is unless it is wrong or must change to fit. Prefer the film's fixed terms ("terms") and the wording of the other lines in "scene_lines" for things already named. "line.en", if given, says what the whole line should mean.
+JSON: {"grc": the whole line in Greek, "en": its English, "filled": [{"english": the English stretch, "greek": what you put for it, "why": one short sentence on the choice, naming where the word or idiom is found if you know}], "issues": [{"part": Greek of the writer's that you changed, "problem": why, "fix": the corrected Greek}], "other_ways": [{"grc": another whole line, "why": when one would prefer it}]}. Give at most two other ways, and only if they are real alternatives.`;
 const TO_GREEK = `
 Task: put "english" into Koine Greek for this place in the film, to be said by "speaker" while "shot.on_screen" happens. If "current_greek" is given, stay close to it where it is already right; "original" is the line as first written and corpus-checked, a good model of the film's style. Match the wording of the other lines in "scene_lines" for things already named.
 JSON: {"grc": the Greek line, "en": a close English rendering of your Greek, "note": one sentence on any choice worth knowing}.`;
@@ -319,6 +322,14 @@ function aiTools(x, l, raw, g, e) {            // the two AI buttons of the line
     b.append(btn("Use this", "mini", () => { g.value = grc; if (en) e.value = en; })); return b; };
   row.append(btn("Check with AI", "", () => run("Checking", async () => {
     if (!g.value.trim()) { out.textContent = "Write the Greek first, or use English → Greek."; return; }
+    if (/[A-Za-z]{2,}/.test(g.value)) {            // English mixed into the Greek: say those parts in Greek
+      const r = await ai(FILL, {...frame(x, l, raw), line: {grc: g.value.trim(), en: e.value.trim() || null}}); if (!r) { out.textContent = ""; return; }
+      out.textContent = ""; out.append(el("div", "verdict minor", "English in the line: here it is in Greek"), offer(r.grc, r.en));
+      for (const f of r.filled || []) { const b = el("div", "issue"); b.append(el("span", "e", f.english + "  →  "), el("span", "g", f.greek || ""), el("div", "why", f.why || "")); out.append(b); }
+      for (const i of r.issues || []) { const b = el("div", "issue"); b.append(el("span", "g", i.part || ""), el("div", "", i.problem || "")); if (i.fix) b.append(el("div", "g", "→ " + i.fix)); out.append(b); }
+      for (const a of r.other_ways || []) if (a.grc) out.append(offer(a.grc, "", a.why));
+      out.append(el("div", "why", "From the model's knowledge of Greek, not a corpus count. Check the line again once it is all Greek."));
+      return; }
     const r = await ai(CHECK, {...frame(x, l, raw), line: {grc: g.value.trim(), en: e.value.trim()}}); if (!r) { out.textContent = ""; return; }
     out.textContent = ""; out.append(el("div", "verdict " + r.verdict, ({sound: "✓ Sound", minor: "△ Minor points", problem: "✗ Problem"}[r.verdict] || r.verdict) + (r.summary ? ": " + r.summary : "")));
     for (const i of r.issues || []) { const b = el("div", "issue"); b.append(el("span", "g", i.part || ""), el("div", "", i.problem || "")); if (i.fix) b.append(el("div", "g", "→ " + i.fix)); out.append(b); }
@@ -336,7 +347,7 @@ function area(value, cls, rows) { const t = el("textarea", cls); t.value = value
 function lineEditor(x, raw, l) {           // the form that replaces a line while it is being changed
   const f = el("div", "editor"); let who = l.who;
   const w = btn("", "whoBtn", () => { who = who === "L" ? "T" : "L"; show(); }), show = () => { w.textContent = "Speaker: " + F.people[F.badges[who]].split(":")[0].split(",")[0] + " (" + F.badges[who] + ")"; }; show();
-  const g = area(l.plain === "…" ? "" : l.plain, "g", 2), e = area(l.en === "…" ? "" : l.en, "", 2); g.placeholder = "Greek"; e.placeholder = "English";
+  const g = area(l.plain === "…" ? "" : l.plain, "g", 2), e = area(l.en === "…" ? "" : l.en, "", 2); g.placeholder = "Greek (put English where you lack the word, then Check with AI)"; e.placeholder = "English";
   const row = el("div", "row");
   row.append(btn("Save", "on", () => {
     const grc = g.value.trim(), en = e.value.trim(); if (!grc) { g.focus(); return; }
