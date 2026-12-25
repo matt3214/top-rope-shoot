@@ -796,7 +796,7 @@ window.FILM = {
     {
      "id": "5C",
      "size": "extreme close-up, then medium",
-     "angle": "same, then tilt up to L",
+     "angle": "same, then tilt up to Matthew",
      "action": "The cameraman's free hand screws the gate shut; Matthew presses on it: it no longer opens. Tilt up to Matthew, who speaks to the camera.",
      "note": null,
      "lines": [

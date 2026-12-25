@@ -18,7 +18,18 @@ header .sub{font-size:12px;color:var(--dim)}
 .bar{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
 button{font:inherit;font-size:13px;padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);cursor:pointer}
 button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
-main{max-width:860px;margin:0 auto;padding:10px 12px 80px}
+main{max-width:860px;margin:0 auto;padding:10px 12px 130px}
+#agent{position:fixed;left:0;right:0;bottom:0;z-index:6;background:var(--card);border-top:1px solid var(--line);box-shadow:0 -4px 14px rgba(0,0,0,.07)}
+.agentBar{display:flex;gap:8px;max-width:860px;margin:0 auto;padding:8px 12px calc(8px + env(safe-area-inset-bottom))}
+.agentBar input{flex:1;min-width:0;font:16px system-ui,sans-serif;padding:10px 12px;border:1px solid var(--line);border-radius:10px}
+.agentBar button{padding:10px 16px}
+#meter{padding:10px 8px;font-size:11.5px;color:var(--dim);white-space:nowrap}#meter.over{color:var(--ng);border-color:#f1c4c4}
+#agentOut .dim{color:var(--dim);font-size:13px;margin:4px 0}
+#agentOut{max-width:860px;margin:0 auto;padding:10px 12px 2px;max-height:48vh;overflow:auto;font-size:14px}
+#agentOut .reply{font-weight:600;margin-bottom:4px}#agentOut .bad{color:var(--ng);font-size:13px}
+#agentOut .row{display:flex;gap:8px;margin:8px 0 4px}#agentOut .row button{padding:8px 14px}
+ul.plan{margin:4px 0;padding-left:20px}ul.plan li{margin:4px 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.flash{animation:flash 1.6s}@keyframes flash{0%,60%{box-shadow:0 0 0 3px #f0b429}100%{box-shadow:0 0 0 3px transparent}}
 details{background:var(--card);border:1px solid var(--line);border-radius:10px;margin:8px 0;padding:8px 12px}
 summary{font-weight:600;cursor:pointer}
 ul{margin:6px 0;padding-left:20px}
@@ -73,6 +84,7 @@ details.versions summary{font-weight:500;font-size:13px}
 .vlines{font-size:12.5px;margin:2px 0 4px}.vlines .g{font:16px "Gentium Plus","GFS Didot","Times New Roman",serif}.vlines .e{color:var(--dim);font-style:italic}
 .takes{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px;padding-top:8px;border-top:1px dashed var(--line)}
 .take{min-width:46px;font-weight:700;padding:8px 10px}
+.takes .add{padding:8px 12px;font-weight:600}.takes .mini{padding:8px 10px}
 .take.ok{border-color:var(--ok);color:var(--ok)}
 .take.best{background:var(--best);border-color:var(--best);color:#fff}
 .take.ng{border-color:var(--ng);color:var(--ng);text-decoration:line-through}
@@ -96,11 +108,15 @@ input.notes{flex:1 1 100%;font:inherit;font-size:14px;padding:7px 9px;border:1px
  <h1 id="title"></h1><div class="sub" id="sub"></div>
  <div class="bar">
   <button id="bOrder"></button><button id="bMac"></button>
-  <button id="bPrint">Print</button><button id="bExport">Export</button><button id="bImport">Import</button><button id="bKey">AI key</button><button id="bReset">Reset</button>
+  <button id="bPrint">Print</button><button id="bExport">Export</button><button id="bImport">Import</button><button id="bKey">AI</button><button id="bReset">Reset</button>
   <input type="file" id="file" accept="application/json" hidden>
  </div>
 </header>
 <main id="app"></main>
+<div id="agent" class="noprint">
+ <div id="agentOut" style="display:none"></div>
+ <div class="agentBar"><input id="agentIn" placeholder="Say what to change: “make 3B a close-up, 20 seconds”" autocomplete="off"><button id="agentGo" class="on">Go</button><button id="meter" title="AI spend on this device">AI</button></div>
+</div>
 <script src="film.js"></script>
 <script>
 "use strict";
@@ -173,14 +189,13 @@ function scriptLines(v) { const box = el("div", "vlines"); for (const l of v) { 
 function drawTakes(box, x) {
   box.textContent = "";
   const T = takesOf(x), card = box.parentNode, again = () => { save(); drawTakes(box, x); mark(card, x); progress(); }, many = T.versions.length > 1;
+  // the two buttons come first and stay put; the takes stack up to their right
+  box.append(btn("+ take", "noprint add", () => { addTake(x); again(); }));
+  const rm = btn("− last", "noprint mini", () => { T.list.pop(); again(); }); rm.disabled = !T.list.length; box.append(rm);
   T.list.forEach((t, k) => {
     const b = btn((k + 1) + (t.st === "best" ? " ★" : t.st === "ng" ? " ✗" : " ✓") + (many && t.v != null ? "  s" + (t.v + 1) : ""), "take " + t.st, () => {
       const next = {ok: "best", best: "ng", ng: "ok"}[t.st]; if (next === "best") T.list.forEach(o => { if (o.st === "best") o.st = "ok"; }); t.st = next; again(); });
     b.title = "tap to change: good, best, no good"; box.append(b); });
-  box.append(btn("+ take", "noprint add", () => {
-    const now = script(x); let v = T.versions.findIndex(o => same(o, now)); if (v < 0) v = T.versions.push(now) - 1;
-    T.list.push({st: "ok", v, at: new Date().toISOString()}); again(); }));
-  if (T.list.length) box.append(btn("− last", "noprint mini", () => { T.list.pop(); again(); }));
   if (!T.list.length) box.append(el("span", "printonly boxes", "☐☐☐☐"));
   const n = el("input", "notes"); n.placeholder = "best take · clip name · notes"; n.value = T.notes || ""; n.oninput = () => { T.notes = n.value; save(); }; box.append(n);
   // which script each take was filmed with, once there is more than one
@@ -228,6 +243,30 @@ function frame(x, l, raw) {          // everything the model is told about the p
           original: raw.added ? null : {grc: raw.grc, en: raw.en, note: "the line as first written; it passed a check against a corpus of classical and Koine Greek"},
           filmed_so_far: filmed};
 }
+// What AI help has cost. Each answer from OpenRouter says what it cost; this device adds them up and can hold a budget.
+// The key's own totals (what it has used, its limit if it has one, the account's credit) are asked of OpenRouter when shown.
+const SPEND = "shoot:ai-spend", money = n => "$" + (+n || 0).toFixed(2);
+function spend() { try { return Object.assign({cost: 0, calls: 0, budget: 0, since: new Date().toISOString().slice(0, 10)}, JSON.parse(localStorage.getItem(SPEND) || "{}")); } catch (e) { return {cost: 0, calls: 0, budget: 0}; } }
+function meter() { const s = spend(), m = $("meter"); if (!m) return; m.textContent = localStorage.getItem(AIKEY) ? "AI " + money(s.cost) + (s.budget ? " / " + money(s.budget) : "") : "AI"; m.classList.toggle("over", !!s.budget && s.cost >= s.budget * 0.8); }
+async function aiPanel() {
+  const key = localStorage.getItem(AIKEY), s = spend(), out = [el("div", "reply", "AI help")];
+  if (!key) { out.push(el("div", "", "Not signed in on this device."), (() => { const r = el("div", "row"); r.append(btn("Sign in", "on", () => { getKey(); meter(); }), btn("Close", "", () => agentPanel([]))); return r; })()); agentPanel(out); return; }
+  out.push(el("div", "", `This device: ${money(s.cost)} over ${s.calls} request${s.calls === 1 ? "" : "s"} since ${s.since || "the start"}.`));
+  const live = el("div", "dim", "Asking OpenRouter about the key…"); out.push(live);
+  const b = input(s.budget || "", "none"); b.type = "number"; b.min = 0; b.step = "0.5"; b.inputMode = "decimal";
+  b.onchange = () => { const n = spend(); n.budget = Math.max(0, parseFloat(b.value) || 0); localStorage.setItem(SPEND, JSON.stringify(n)); meter(); };
+  out.push(field("Budget for this device, in dollars (AI stops when it is reached; empty for none)", b));
+  const row = el("div", "row");
+  row.append(btn("Start count again", "", () => { const n = spend(); localStorage.setItem(SPEND, JSON.stringify({cost: 0, calls: 0, budget: n.budget, since: new Date().toISOString().slice(0, 10)})); meter(); aiPanel(); }),
+    btn("Sign out", "danger", () => { if (confirm("Forget this device's OpenRouter key?")) { localStorage.removeItem(AIKEY); meter(); agentPanel([]); } }), btn("Close", "", () => agentPanel([])));
+  out.push(row); agentPanel(out);
+  try {
+    const h = {headers: {"Authorization": "Bearer " + key}}, k = (await (await fetch("https://openrouter.ai/api/v1/key", h)).json()).data || {};
+    const parts = [`This key in all: ${money(k.usage)} used` + (k.usage_daily != null ? ` (${money(k.usage_daily)} today)` : "") + (k.limit != null ? `, limit ${money(k.limit)}, ${money(k.limit_remaining)} left` : ", no limit of its own")];
+    try { const c = (await (await fetch("https://openrouter.ai/api/v1/credits", h)).json()).data; if (c && c.total_credits != null) parts.push(`Account credit left: ${money(c.total_credits - c.total_usage)}`); } catch (e) {}
+    live.textContent = parts.join(". ") + ".";
+  } catch (e) { live.textContent = "Could not reach OpenRouter for the key's totals."; }
+}
 // Getting a key without typing one: OpenRouter's sign-in (OAuth with PKCE). The page sends you to openrouter.ai, you
 // press Authorize, and it sends you back with a code that is exchanged here for a key made for this page.
 const VERIFIER = "shoot:openrouter-verifier", b64 = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
@@ -243,7 +282,7 @@ async function signedIn() {            // on coming back from OpenRouter: trade 
   try {
     const r = await fetch("https://openrouter.ai/api/v1/auth/keys", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({code, code_verifier: verifier, code_challenge_method: "S256"})});
     const d = await r.json(); if (!r.ok || !d.key) throw new Error((d.error && d.error.message) || ("OpenRouter answered " + r.status));
-    localStorage.setItem(AIKEY, d.key); alert("Signed in with OpenRouter. AI checking is ready on this device.");
+    localStorage.setItem(AIKEY, d.key); meter(); alert("Signed in with OpenRouter. AI checking is ready on this device.");
   } catch (err) { alert("OpenRouter sign-in did not finish: " + err.message); }
 }
 function getKey() {            // false: none yet (and perhaps on the way to OpenRouter to get one)
@@ -252,13 +291,15 @@ function getKey() {            // false: none yet (and perhaps on the way to Ope
   const k = (prompt("Paste an OpenRouter API key (openrouter.ai/keys). It is kept in this browser only and sent only to OpenRouter.") || "").trim();
   if (k) localStorage.setItem(AIKEY, k); return k || false;
 }
-async function ai(task, payload) {
+async function ai(task, payload, room) {
   const key = getKey(); if (!key) return null;
+  const sp = spend(); if (sp.budget && sp.cost >= sp.budget) throw new Error(`this device's AI budget of ${money(sp.budget)} is used up (${money(sp.cost)} spent). Raise it under "AI".`);
   const r = await fetch("https://openrouter.ai/api/v1/chat/completions", {method: "POST", headers: {"Authorization": "Bearer " + key, "Content-Type": "application/json"},
-    body: JSON.stringify({model: MODEL, max_tokens: 2000, messages: [{role: "system", content: RULES + task}, {role: "user", content: JSON.stringify(payload)}]})});
+    body: JSON.stringify({model: MODEL, max_tokens: room || 2000, messages: [{role: "system", content: RULES + task}, {role: "user", content: JSON.stringify(payload)}]})});
   const d = await r.json().catch(() => ({}));
   if (r.status === 401) { localStorage.removeItem(AIKEY); throw new Error("OpenRouter refused the key; it has been forgotten, try again with a working one"); }
   if (!r.ok) throw new Error((d.error && d.error.message) || ("OpenRouter answered " + r.status));
+  const s = spend(); s.cost += (d.usage && +d.usage.cost) || 0; s.calls += 1; localStorage.setItem(SPEND, JSON.stringify(s)); meter();
   const t = d.choices[0].message.content; return JSON.parse(t.slice(t.indexOf("{"), t.lastIndexOf("}") + 1));
 }
 function aiTools(x, l, raw, g, e) {            // the two AI buttons of the line editor, and where their answer is shown
@@ -327,7 +368,7 @@ function sceneEditor(s, v) {
   f.append(field("Scene title", title), field("Place", where), field("Equipment, one thing to a line", kit), row); return f;
 }
 function drawShot(s, x) {
-  const v = shotNow(x), card = el("div", "shot" + (v.changed || x.added ? " changedS" : "")), head = el("div", "head tap");
+  const v = shotNow(x), card = el("div", "shot" + (v.changed || x.added ? " changedS" : "")), head = el("div", "head tap"); card.dataset.shot = x.id;
   if (v.del) { card.className = "shot cut noprint"; card.append(el("span", "sid", x.id), el("span", "frame", "cut · " + v.action.slice(0, 70)), btn("put back", "mini", () => { delete S.shots[x.id].del; save(); draw(); })); return card; }
   head.append(el("span", "sid", x.id), el("span", "frame", `${v.size} · ${v.angle}`), el("span", "run", runOf(x) + " s +" + (v.run ? " (set)" : "")), el("span", "pen2 noprint", "✎")); card.append(head);
   head.onclick = () => { open = {shot: x.id}; draw(); };
@@ -351,7 +392,7 @@ function drawShot(s, x) {
 }
 function drawScene(s) {
   const v = sceneNow(s), box = el("section"), h = el("h2", "tap", `${s.id.slice(1)} · ${v.title} `); h.append(el("small", "", `— ${v.where}`), el("span", "pen2 noprint", " ✎")); box.append(h);
-  h.onclick = () => { open = {scene: s.id}; draw(); };
+  h.onclick = () => { open = {scene: s.id}; draw(); }; h.dataset.scene = s.id;
   if (open && open.scene === s.id) box.append(sceneEditor(s, v));
   if (v.kit.length) { box.append(el("h3", "", "Equipment for this scene"), checklist(v.kit, "kit" + s.id)); }
   for (const x of shotsOf(s)) box.append(drawShot(s, x));
@@ -397,11 +438,108 @@ function takeLog() {          // every take with the script it was filmed with
   return allShots().filter(a => takesOf(a.shot).list.length).map(a => { const T = takesOf(a.shot);
     return {shot: a.shot.id, notes: T.notes || "", takes: T.list.map((t, k) => ({take: k + 1, result: t.st, at: t.at || null, script: t.v != null ? T.versions[t.v] : null}))}; });
 }
+// The command bar, after UI2 (github.com/EvanZhouDev/ui2): say what you want in plain words, see the actions it would take,
+// then apply them. Every action is one of the intents below; the model only picks intents and fills their fields, and this
+// code checks each one against the film before anything changes.
+const SPEAKER = {teacher: "L", belayer: "T", L: "L", T: "T", M: "L", B: "T"};
+function findShot(id) { id = String(id || "").toUpperCase(); for (const s of F.scenes) for (const x of shotsOf(s)) if (x.id.toUpperCase() === id) return {s, x}; return null; }
+function findScene(id) { id = String(id || "").toUpperCase().replace(/^S?/, "S"); return F.scenes.find(s => s.id === id) || null; }
+function findLine(id) { for (const s of F.scenes) for (const x of shotsOf(s)) for (const raw of linesOf(x)) if (raw.id === id) return {s, x, raw}; return null; }
+function addTake(x, st) { const T = takesOf(x), now = script(x); let v = T.versions.findIndex(o => same(o, now)); if (v < 0) v = T.versions.push(now) - 1;
+  if (st === "best") T.list.forEach(o => { if (o.st === "best") o.st = "ok"; }); T.list.push({st: st || "ok", v, at: new Date().toISOString()}); }
+const str = v => typeof v === "string" && v.trim() ? v.trim() : null, RESULT = {good: "ok", ok: "ok", best: "best", "no good": "ng", ng: "ng", bad: "ng"};
+const INTENTS = {
+  edit_shot: {fields: "shot, framing?, camera?, seen?, note?, seconds?", about: 'change how a shot is framed, where the camera is, what is seen, the note for the shoot, or how many seconds it lasts (seconds: "auto" to work the length out from its lines again)',
+    check: a => findShot(a.shot) ? null : "no shot " + a.shot,
+    say: a => { const {x} = findShot(a.shot), v = shotNow(x), p = [];
+      if (str(a.framing)) p.push(`framing: ${v.size} → ${a.framing}`); if (str(a.camera)) p.push(`camera: ${v.angle} → ${a.camera}`); if (str(a.seen)) p.push(`what is seen → ${a.seen}`);
+      if (a.note != null) p.push(`note → ${a.note || "(none)"}`); if (a.seconds != null) p.push(`length: ${runOf(x)} s → ${a.seconds === "auto" ? "auto" : a.seconds + " s"}`); return `Shot ${x.id}: ` + (p.join("; ") || "nothing to change"); },
+    run: a => { const {x} = findShot(a.shot), o = S.shots[x.id] = S.shots[x.id] || {};
+      if (str(a.framing)) o.size = str(a.framing); if (str(a.camera)) o.angle = str(a.camera); if (str(a.seen)) o.action = str(a.seen); if (a.note != null) o.note = String(a.note).trim();
+      const n = parseInt(a.seconds, 10); if (n > 0) o.run = n; else if (a.seconds === "auto") delete o.run; return {shot: x.id}; }},
+  move_shot: {fields: "shot, after", about: "put a shot straight after another shot of the same scene (after: null to make it the first of its scene)",
+    check: a => { const m = findShot(a.shot); if (!m) return "no shot " + a.shot; if (a.after != null) { const t = findShot(a.after); if (!t || t.s !== m.s) return "shot " + a.after + " is not in the same scene"; if (t.x === m.x) return "a shot cannot follow itself"; } return null; },
+    say: a => `Move shot ${findShot(a.shot).x.id} ` + (a.after != null ? `to after ${findShot(a.after).x.id}` : "to the start of its scene"),
+    run: a => { const {s, x} = findShot(a.shot), ids = shotsOf(s).map(o => o.id).filter(id => id !== x.id); ids.splice(a.after != null ? ids.indexOf(findShot(a.after).x.id) + 1 : 0, 0, x.id); S.shotOrder[s.id] = ids; return {shot: x.id}; }},
+  add_shot: {fields: "scene, after?, framing, camera, seen, note?, seconds?, lines?: [{speaker: teacher|belayer, grc, en}]", about: "add a new shot to a scene, after the shot named or at the scene's end, with any lines said in it",
+    check: a => { const s = findScene(a.scene); if (!s) return "no scene " + a.scene; if (a.after != null) { const t = findShot(a.after); if (!t || t.s !== s) return "shot " + a.after + " is not in that scene"; } if (!str(a.seen)) return "a new shot needs what is seen"; return null; },
+    say: a => `New shot in scene ${findScene(a.scene).id.slice(1)}` + (a.after != null ? ` after ${findShot(a.after).x.id}` : "") + `: ${str(a.framing) || "medium"} · ${str(a.camera) || "front"}. ${a.seen}` + (a.lines || []).filter(l => str(l.grc)).map(l => `\n   ${F.badges[SPEAKER[l.speaker] || "L"]}  ${l.grc}  (${l.en || ""})`).join(""),
+    run: a => { const s = findScene(a.scene), n = newShot(s, a.after != null ? findShot(a.after).x.id : null), o = S.shots[n.id] = {size: str(a.framing) || "medium", angle: str(a.camera) || "front", action: str(a.seen)};
+      if (str(a.note)) o.note = str(a.note); if (parseInt(a.seconds, 10) > 0) o.run = parseInt(a.seconds, 10);
+      S.added[n.id] = (a.lines || []).filter(l => str(l.grc)).map((l, k) => ({id: n.id + "+" + Date.now() + k, who: SPEAKER[l.speaker] || "L", grc: str(l.grc), en: str(l.en) || "", added: true})); return {shot: n.id}; }},
+  cut_shot: {fields: "shot", about: "cut a shot from the film (it can be put back)", check: a => findShot(a.shot) ? null : "no shot " + a.shot, say: a => `Cut shot ${findShot(a.shot).x.id}`,
+    run: a => { const {x} = findShot(a.shot); (S.shots[x.id] = S.shots[x.id] || {}).del = true; return {shot: x.id}; }},
+  restore_shot: {fields: "shot", about: "put back a shot that was cut", check: a => findShot(a.shot) ? null : "no shot " + a.shot, say: a => `Put back shot ${findShot(a.shot).x.id}`,
+    run: a => { const {x} = findShot(a.shot); if (S.shots[x.id]) delete S.shots[x.id].del; return {shot: x.id}; }},
+  edit_scene: {fields: "scene, title?, place?, equipment?: [text]", about: "change a scene's title, the place it is filmed, or its equipment list (give the whole new list)",
+    check: a => findScene(a.scene) ? null : "no scene " + a.scene,
+    say: a => { const s = findScene(a.scene), v = sceneNow(s), p = []; if (str(a.title)) p.push(`title: ${v.title} → ${a.title}`); if (str(a.place)) p.push(`place: ${v.where} → ${a.place}`); if (Array.isArray(a.equipment)) p.push("equipment → " + a.equipment.join(", ")); return `Scene ${s.id.slice(1)}: ` + (p.join("; ") || "nothing to change"); },
+    run: a => { const s = findScene(a.scene), o = S.scenes[s.id] = S.scenes[s.id] || {}; if (str(a.title)) o.title = str(a.title); if (str(a.place)) o.where = str(a.place); if (Array.isArray(a.equipment)) o.kit = a.equipment.map(String).map(t => t.trim()).filter(Boolean); return {scene: s.id}; }},
+  edit_line: {fields: "line, grc?, en?, speaker?: teacher|belayer", about: "change a spoken line: its Greek, its English, or who says it",
+    check: a => findLine(a.line) ? null : "no line " + a.line,
+    say: a => { const {x, raw} = findLine(a.line), l = lineNow(raw), p = []; if (str(a.grc)) p.push(`${l.plain} → ${a.grc}`); if (str(a.en)) p.push(`(${a.en})`); if (SPEAKER[a.speaker] && SPEAKER[a.speaker] !== l.who) p.push(`said by ${F.badges[SPEAKER[a.speaker]]}`); return `Line in shot ${x.id}: ` + (p.join(" ") || "nothing to change"); },
+    run: a => { const {x, raw} = findLine(a.line), w = SPEAKER[a.speaker];
+      if (raw.added) { if (str(a.grc)) raw.grc = str(a.grc); if (str(a.en)) raw.en = str(a.en); if (w) raw.who = w; }
+      else { if (str(a.grc) && str(a.grc) !== raw.grc) patch(raw.id, "grc", str(a.grc)); if (str(a.en) && str(a.en) !== raw.en) patch(raw.id, "en", str(a.en)); if (w && w !== raw.who) patch(raw.id, "who", w); }
+      return {shot: x.id}; }},
+  add_line: {fields: "shot, speaker: teacher|belayer, grc, en, after?", about: "add a spoken line to a shot, after the line named or at the end",
+    check: a => { const m = findShot(a.shot); if (!m) return "no shot " + a.shot; if (!str(a.grc)) return "a new line needs its Greek"; if (a.after != null && !linesOf(m.x).some(l => l.id === a.after)) return "line " + a.after + " is not in that shot"; return null; },
+    say: a => `New line in shot ${findShot(a.shot).x.id}: ${F.badges[SPEAKER[a.speaker] || "L"]}  ${a.grc}  (${a.en || ""})`,
+    run: a => { const {x} = findShot(a.shot), n = {id: x.id + "+" + Date.now(), who: SPEAKER[a.speaker] || "L", grc: str(a.grc), en: str(a.en) || "", added: true}; (S.added[x.id] = S.added[x.id] || []).push(n);
+      if (a.after != null) { const ids = linesOf(x).map(l => l.id).filter(id => id !== n.id); ids.splice(ids.indexOf(a.after) + 1, 0, n.id); S.lineOrder[x.id] = ids; } return {shot: x.id}; }},
+  cut_line: {fields: "line", about: "cut a spoken line", check: a => findLine(a.line) ? null : "no line " + a.line, say: a => { const {x, raw} = findLine(a.line); return `Cut from shot ${x.id}: ${lineNow(raw).plain}`; },
+    run: a => { const {x, raw} = findLine(a.line); if (raw.added) S.added[x.id] = S.added[x.id].filter(o => o !== raw); else patch(raw.id, "del", true); return {shot: x.id}; }},
+  move_line: {fields: "line, after", about: "put a line straight after another line of the same shot (after: null to make it the first)",
+    check: a => { const m = findLine(a.line); if (!m) return "no line " + a.line; if (a.after != null && (a.after === a.line || !linesOf(m.x).some(l => l.id === a.after))) return "line " + a.after + " is not in the same shot"; return null; },
+    say: a => { const {x, raw} = findLine(a.line); return `In shot ${x.id}, move “${lineNow(raw).plain}” ` + (a.after != null ? `to after “${lineNow(findLine(a.after).raw).plain}”` : "to the start"); },
+    run: a => { const {x, raw} = findLine(a.line), ids = linesOf(x).map(l => l.id).filter(id => id !== raw.id); ids.splice(a.after != null ? ids.indexOf(a.after) + 1 : 0, 0, raw.id); S.lineOrder[x.id] = ids; return {shot: x.id}; }},
+  add_take: {fields: "shot, result?: good|best|no good", about: "record that a take of a shot was just filmed", check: a => findShot(a.shot) ? null : "no shot " + a.shot,
+    say: a => `Shot ${findShot(a.shot).x.id}: record take ${takesOf(findShot(a.shot).x).list.length + 1}` + (a.result ? ` (${a.result})` : ""), run: a => { const {x} = findShot(a.shot); addTake(x, RESULT[a.result]); return {shot: x.id}; }},
+  mark_take: {fields: "shot, take, result: good|best|no good", about: "mark a take already recorded, by its number",
+    check: a => { const m = findShot(a.shot); if (!m) return "no shot " + a.shot; if (!takesOf(m.x).list[a.take - 1]) return `shot ${m.x.id} has no take ${a.take}`; return RESULT[a.result] ? null : "result must be good, best or no good"; },
+    say: a => `Shot ${findShot(a.shot).x.id}: take ${a.take} is ${a.result}`, run: a => { const {x} = findShot(a.shot), T = takesOf(x), st = RESULT[a.result]; if (st === "best") T.list.forEach(o => { if (o.st === "best") o.st = "ok"; }); T.list[a.take - 1].st = st; return {shot: x.id}; }},
+  take_notes: {fields: "shot, text", about: "set the notes of a shot's takes (clip name, which take is best, remarks)", check: a => findShot(a.shot) ? null : "no shot " + a.shot,
+    say: a => `Shot ${findShot(a.shot).x.id}: notes → ${a.text}`, run: a => { const {x} = findShot(a.shot); takesOf(x).notes = String(a.text || ""); return {shot: x.id}; }},
+  show: {fields: "shot? | scene?", about: "go to a shot or a scene on the page, changing nothing", check: a => (a.shot != null ? findShot(a.shot) : findScene(a.scene)) ? null : "nothing to show",
+    say: a => a.shot != null ? `Go to shot ${findShot(a.shot).x.id}` : `Go to scene ${findScene(a.scene).id.slice(1)}`, run: a => a.shot != null ? {shot: findShot(a.shot).x.id} : {scene: findScene(a.scene).id}},
+};
+const AGENT = `
+Task: you are the command bar of this film's shot-list page. "request" is what the user typed. "film" is the film as it now stands: its scenes, each scene's shots in order, each shot's lines in order, and the takes recorded so far. Turn the request into the smallest list of actions that does it, using only these intents:
+` + Object.entries(INTENTS).map(([k, v]) => `- ${k} {${v.fields}}: ${v.about}`).join("\n") + `
+Use the ids exactly as they are given in "film" (scene ids like S3, shot ids like 3B, line ids as given). Give only the fields that change. When the user wants new or changed spoken lines, write the Greek yourself, Koine as described above, with its English; the teacher speaks to the viewers in the plural. Directions (framing, camera, what is seen, notes) are written in English, the teacher called Matthew. If the request is a question, or cannot be done with these intents, return no actions and answer in "reply".
+JSON: {"actions": [{"intent": name, ...its fields}], "reply": one short sentence to the user saying what you propose, or the answer}`;
+function outline() {          // the film as it now stands, compact, for the model to pick ids from
+  return {title: F.title_en, speakers: {teacher: "Matthew, who teaches and climbs", belayer: "his friend the cameraman"}, scenes: F.scenes.map(s => { const v = sceneNow(s); return {id: s.id, title: v.title, place: v.where, equipment: v.kit,
+    shots: shotsOf(s).map(x => { const w = shotNow(x), T = takesOf(x); return {id: x.id, ...(w.del ? {cut: true} : {}), framing: w.size, camera: w.angle, seen: w.action, ...(w.note ? {note: w.note} : {}), seconds: runOf(x),
+      lines: linesOf(x).map(lineNow).filter(l => !l.del).map(l => ({id: l.id, speaker: l.who === "L" ? "teacher" : "belayer", grc: l.plain, en: l.en})),
+      ...(T.list.length ? {takes: T.list.map((t, k) => ({take: k + 1, result: {ok: "good", best: "best", ng: "no good"}[t.st]}))} : {})}; })}; })};
+}
+let undo = null;
+function agentPanel(children) { const p = $("agentOut"); p.textContent = ""; p.append(...children); p.style.display = children.length ? "" : "none"; }
+function goTo(where) { if (!where) return; const n = where.shot ? document.querySelector(`[data-shot="${where.shot}"]`) : document.querySelector(`[data-scene="${where.scene}"]`); if (n) { n.scrollIntoView({behavior: "smooth", block: "center"}); n.classList.add("flash"); setTimeout(() => n.classList.remove("flash"), 1600); } }
+function propose(r) {          // show what would be done; nothing changes until Apply
+  const good = [], bad = [];
+  for (const a of (r && r.actions) || []) { const I = INTENTS[a && a.intent]; let why = I ? null : "unknown intent " + (a && a.intent); if (I) { try { why = I.check(a); } catch (e) { why = e.message; } } if (why) bad.push(why); else good.push(a); }
+  const out = []; if (r && r.reply) out.push(el("div", "reply", r.reply));
+  if (good.length) { const ul = el("ul", "plan"); for (const a of good) { let t; try { t = INTENTS[a.intent].say(a); } catch (e) { t = a.intent; } ul.append(el("li", "", t)); } out.push(ul); }
+  for (const b of bad) out.push(el("div", "bad", "Left out: " + b));
+  const row = el("div", "row");
+  if (good.length) { const only = good.every(a => a.intent === "show");
+    row.append(btn(only ? "Go" : "Apply", "on", () => { undo = only ? undo : JSON.stringify(S); let where = null; for (const a of good) { try { where = INTENTS[a.intent].run(a) || where; } catch (e) { alert("Could not do: " + a.intent + " (" + e.message + ")"); } }
+      open = null; save(); draw(); agentPanel(only ? [] : [el("div", "reply", "Done."), (() => { const u = el("div", "row"); u.append(btn("Undo", "", () => { if (undo) { localStorage.setItem(KEY, undo); S = load(); undo = null; draw(); agentPanel([el("div", "reply", "Undone.")]); } }), btn("Close", "", () => agentPanel([]))); return u; })()]); goTo(where); })); }
+  row.append(btn(good.length ? "Discard" : "Close", "", () => agentPanel([]))); out.push(row); agentPanel(out);
+}
+async function command() {
+  const box = $("agentIn"), text = box.value.trim(); if (!text) return;
+  $("agentGo").disabled = true; agentPanel([el("div", "reply", "Working out what to do…")]);
+  try { const r = await ai(AGENT, {request: text, film: outline()}, 3000); if (r) { propose(r); box.value = ""; } else agentPanel([]); }
+  catch (err) { agentPanel([el("div", "bad", "AI: " + err.message), btn("Close", "", () => agentPanel([]))]); }
+  $("agentGo").disabled = false;
+}
+$("agentGo").onclick = command; $("agentIn").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); command(); } });
 $("bOrder").onclick = () => { order = order === "story" ? "place" : "story"; draw(); };
 $("bMac").onclick = () => { S.macrons = !S.macrons; save(); draw(); };
-$("bKey").onclick = () => {
-  if (localStorage.getItem(AIKEY)) { if (confirm("This device is set up for AI checking. Forget its OpenRouter key?")) localStorage.removeItem(AIKEY); }
-  else getKey(); };
+$("bKey").onclick = aiPanel; $("meter").onclick = aiPanel;
 $("bPrint").onclick = () => window.print();
 $("bExport").onclick = () => {
   const data = {film: F.id, version: F.version, saved: new Date().toISOString(), changes: changes(), takes: takeLog(), state: S};
@@ -414,7 +552,7 @@ $("file").onchange = async e => { const f = e.target.files[0]; if (!f) return;
     if (!confirm("Replace the takes and script changes on this device with the ones in this file?")) return; localStorage.setItem(KEY, JSON.stringify(d.state)); S = load(); draw(); }
   catch (err) { alert("Could not read that file: " + err.message); } e.target.value = ""; };
 $("bReset").onclick = () => { if (confirm("Clear every take, tick and script change on this device? Export first if you want to keep them.")) { S = BLANK(); open = null; save(); draw(); } };
-signedIn();
+signedIn(); meter();
 window.addEventListener("beforeprint", () => document.querySelectorAll("details").forEach(d => d.open = true));
 draw();
 </script>
