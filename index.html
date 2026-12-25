@@ -92,6 +92,12 @@ details.versions summary{font-weight:500;font-size:13px}
 input.notes{flex:1 1 100%;font:inherit;font-size:14px;padding:7px 9px;border:1px solid var(--line);border-radius:8px}
 .words{columns:2;column-gap:18px;font-size:13.5px}.words div{break-inside:avoid}.words span{font:17px "Gentium Plus","GFS Didot","Times New Roman",serif}
 .place{font-size:13px}.place b{display:inline-block;min-width:42px}
+.lib input{width:100%;font:16px system-ui,sans-serif;padding:9px;border:1px solid var(--line);border-radius:8px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}.chips button{font-size:12.5px;padding:4px 9px;border-radius:14px}
+.lhead{font-size:12px;color:var(--dim);text-transform:uppercase;letter-spacing:.04em;margin:12px 0 4px}
+.lrow{border-top:1px solid var(--line);padding:7px 2px;cursor:pointer}.lrow .g{font:19px "Gentium Plus","GFS Didot","Times New Roman",serif}
+.lrow .e{font-size:13.5px}.lrow .st{float:right;font-size:11px;color:var(--dim);border:1px solid var(--line);border-radius:4px;padding:0 5px;margin-left:6px}
+.lmore{font-size:12.5px;color:var(--dim);margin-top:4px;cursor:auto}.lmore .g{font-size:16px;color:var(--ink)}.lmore p{margin:4px 0}
 .printonly{display:none}
 @media (min-width:700px){.words{columns:3}}
 @media print{
@@ -109,7 +115,7 @@ input.notes{flex:1 1 100%;font:inherit;font-size:14px;padding:7px 9px;border:1px
  <h1 id="title"></h1><div class="sub" id="sub"></div>
  <div class="bar">
   <button id="bOrder"></button><button id="bMac"></button>
-  <button id="bPrint">Print</button><button id="bExport">Export</button><button id="bImport">Import</button><button id="bKey">AI</button><button id="bReset">Reset</button>
+  <button id="bPrint">Print</button><button id="bExport">Export</button><button id="bImport">Import</button><button id="bLib">Library</button><button id="bKey">AI</button><button id="bReset">Reset</button>
   <input type="file" id="file" accept="application/json" hidden>
  </div>
 </header>
@@ -119,6 +125,7 @@ input.notes{flex:1 1 100%;font:inherit;font-size:14px;padding:7px 9px;border:1px
  <div class="agentBar"><input id="agentIn" placeholder="Say what to change: “make 3B a close-up, 20 seconds”" autocomplete="off"><button id="agentGo" class="on">Go</button><button id="meter" title="AI spend on this device">AI</button></div>
 </div>
 <script src="film.js"></script>
+<script src="library.js"></script>
 <script>
 "use strict";
 const F = window.FILM, KEY = "shoot:" + F.id, BLANK = () => ({lines: {}, shots: {}, added: {}, takes: {}, checks: {}, scenes: {}, newShots: {}, shotOrder: {}, lineOrder: {}, macrons: true});
@@ -222,7 +229,7 @@ function progress() {
 // request by request, which model should answer): a command is mostly picking an intent and ids, and costs about a tenth of a cent.
 const AIKEY = "shoot:openrouter-key", MODEL = "anthropic/claude-opus-5.5", ROUTER = "typesafe/jev-router";
 const RULES = `You review lines of a short teaching film: a climbing lesson (top-roping at a gym) spoken entirely in Koine Greek.
-The Greek is Koine: the plain everyday Greek of the first centuries AD, as in the New Testament, the Septuagint, Epictetus and the documentary papyri, here as living speech. Prefer Koine words and constructions (ἵνα and ὅταν with the subjunctive, βλέπε μή, πάντοτε, λαλέω, ὑποκάτω, plain parataxis with καί) to Attic refinements. Use only words and forms attested in classical or Koine Greek; never Modern Greek. Modern things are named with attested words extended in meaning, and the film's own terms (given as "terms") are fixed: keep them.
+The Greek is Koine: the plain everyday Greek of the first centuries AD, as in the New Testament, the Septuagint, Epictetus and the documentary papyri, here as living speech. Prefer Koine words and constructions (ἵνα and ὅταν with the subjunctive, βλέπε μή, πάντοτε, λαλέω, ὑποκάτω, plain parataxis with καί) to Attic refinements. Use only words and forms attested in classical or Koine Greek; never Modern Greek. Modern things are named with attested words extended in meaning, and the film's own terms (given as "terms") are fixed: keep them. "library", when given, is the project's wider climbing word list ("English = Greek"; "library_phrases" are whole sentences already settled): for a thing the film has not named, use the library's word before making one up.
 Write polytonic Greek with full accents and breathings. Lines are spoken aloud while doing the action: keep them short and plain.
 Answer with one JSON object and nothing else.`;
 const CHECK = `
@@ -235,6 +242,8 @@ JSON: {"grc": the whole line in Greek, "en": its English, "filled": [{"english":
 const TO_GREEK = `
 Task: put "english" into Koine Greek for this place in the film, to be said by "speaker" while "shot.on_screen" happens. If "current_greek" is given, stay close to it where it is already right; "original" is the line as first written and corpus-checked, a good model of the film's style. Match the wording of the other lines in "scene_lines" for things already named.
 JSON: {"grc": the Greek line, "en": a close English rendering of your Greek, "note": one sentence on any choice worth knowing}.`;
+const LIB = window.LIBRARY || {terms: [], skills: [], phrases: []};
+function libraryFor(phrases) { return LIB.terms.length ? {library: LIB.terms.map(t => t.en + " = " + t.grc), ...(phrases ? {library_phrases: LIB.phrases.map(p => p.en + " = " + p.grc)} : {})} : {}; }
 function frame(x, l, raw) {          // everything the model is told about the place of a line in the film
   const s = sceneOf(x), sh = shotNow(x), say = o => ({speaker: o.who === "L" ? "teacher" : "belayer", grc: o.plain, en: o.en});
   const seen = new Set(), terms = [];
@@ -245,7 +254,7 @@ function frame(x, l, raw) {          // everything the model is told about the p
           shot: {id: x.id, framing: sh.size + ", " + sh.angle, on_screen: sh.action, note: sh.note || null},
           speaker: l.who === "L" ? "teacher" : "belayer",
           scene_lines: liveShots(s).flatMap(o => linesOf(o).map(lineNow).filter(q => !q.del).map(q => q.id === l.id ? {this_line: true} : {shot: o.id, ...say(q)})),
-          terms,
+          terms, ...libraryFor(),
           original: raw.added ? null : {grc: raw.grc, en: raw.en, note: "the line as first written; it passed a check against a corpus of classical and Koine Greek"},
           filmed_so_far: filmed};
 }
@@ -323,7 +332,7 @@ function aiTools(x, l, raw, g, e) {            // the two AI buttons of the line
   row.append(btn("Check with AI", "", () => run("Checking", async () => {
     if (!g.value.trim()) { out.textContent = "Write the Greek first, or use English → Greek."; return; }
     if (/[A-Za-z]{2,}/.test(g.value)) {            // English mixed into the Greek: say those parts in Greek
-      const r = await ai(FILL, {...frame(x, l, raw), line: {grc: g.value.trim(), en: e.value.trim() || null}}); if (!r) { out.textContent = ""; return; }
+      const r = await ai(FILL, {...frame(x, l, raw), ...libraryFor(true), line: {grc: g.value.trim(), en: e.value.trim() || null}}); if (!r) { out.textContent = ""; return; }
       out.textContent = ""; out.append(el("div", "verdict minor", "English in the line: here it is in Greek"), offer(r.grc, r.en));
       for (const f of r.filled || []) { const b = el("div", "issue"); b.append(el("span", "e", f.english + "  →  "), el("span", "g", f.greek || ""), el("div", "why", f.why || "")); out.append(b); }
       for (const i of r.issues || []) { const b = el("div", "issue"); b.append(el("span", "g", i.part || ""), el("div", "", i.problem || "")); if (i.fix) b.append(el("div", "g", "→ " + i.fix)); out.append(b); }
@@ -338,7 +347,7 @@ function aiTools(x, l, raw, g, e) {            // the two AI buttons of the line
   })));
   row.append(btn("English → Greek", "", () => run("Translating", async () => {
     if (!e.value.trim()) { out.textContent = "Write the English first."; return; }
-    const r = await ai(TO_GREEK, {...frame(x, l, raw), english: e.value.trim(), current_greek: g.value.trim() || null}); if (!r) { out.textContent = ""; return; }
+    const r = await ai(TO_GREEK, {...frame(x, l, raw), ...libraryFor(true), english: e.value.trim(), current_greek: g.value.trim() || null}); if (!r) { out.textContent = ""; return; }
     out.textContent = ""; out.append(offer(r.grc, r.en, r.note));
   })));
   return [row, out];
@@ -432,9 +441,44 @@ function draw() {
   const by = new Map(); for (const s of F.scenes) { const w = sceneNow(s).where; if (!by.has(w)) by.set(w, []); by.get(w).push(s); }
   const places = el("div"); for (const [w, ss] of by) { const p = el("div", "place"); p.append(el("b", "", ss.map(s => s.id.slice(1)).join(", ") + " "), document.createTextNode(w + ": " + ss.flatMap(s => liveShots(s).map(x => x.id)).join(" "))); places.append(p); }
   app.append(sec("who", "Who", who), sec("bring", "Bring (whole shoot)", checklist(F.kit, "bring")), sec("rules", "On every shot", rules), sec("places", "Shooting order by place", places));
+  if (LIB.terms.length) { const d = sec("lib", "Climbing library", libraryPanel()); d.id = "lib"; d.classList.add("noprint"); app.append(d); }
   app.append(el("div", "hint noprint", "Tap a line, a shot or a scene heading to change it. Each take remembers the script it was filmed with."));
   for (const s of (order === "story" ? F.scenes : [...by.values()].flat())) app.append(drawScene(s));
   progress(); window.scrollTo(0, y);
+}
+// The climbing library: every term of the project's climbing word list with the passages that ground it, the skills
+// (by domain) and the phrase book. Looked up here; also given to the AI as fixed terms. Search ignores accents.
+const bare = t => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/ς/g, "σ");
+const STATUS = {A: "in the New Testament or Septuagint", B: "in Koine or Attic writers", C: "attested word, like sense", P: "phrase of attested words", N: "new formation"};
+let libQ = "", libOpen = null;
+function libraryPanel() {
+  const box = el("div", "lib"), q = input(libQ, "Search English or Greek: rope, κρίκος, belay…"), chips = el("div", "chips"), res = el("div");
+  const termById = new Map(LIB.terms.map(t => [t.id, t]));
+  const show = () => { res.textContent = ""; const n = bare(libQ).trim(), dom = libQ.startsWith("domain:") ? libQ.slice(7) : null;
+    const hit = (...f) => !n || f.some(v => bare(v).includes(n));
+    const terms = dom ? [] : LIB.terms.filter(t => hit(t.en, t.grc, t.lit, t.id)), phrases = dom ? [] : LIB.phrases.filter(p => hit(p.en, p.grc)),
+          skills = LIB.skills.filter(k => dom ? k.domain === dom : hit(k.name, k.grc, k.about, k.domain));
+    if (!n) { res.append(el("div", "hint", `${LIB.terms.length} terms, ${LIB.phrases.length} phrases, ${LIB.skills.length} skills. Type to search, or pick a subject above.`)); return; }
+    const row = (key, g, e, st, more) => { const r = el("div", "lrow"); if (st) { const b = el("span", "st", st); b.title = STATUS[st] || ""; r.append(b); } r.append(el("div", "g", g), el("div", "e", e));
+      if (libOpen === key) r.append(more()); r.onclick = ev => { if (ev.target.closest(".lmore")) return; libOpen = libOpen === key ? null : key; show(); }; return r; };
+    const more = (...ps) => { const m = el("div", "lmore"); for (const p of ps) if (p) m.append(p); return m; };
+    const P = (t, c) => t ? el("p", c || "", t) : null;
+    const links = (label, ids) => { if (!ids.length) return null; const d = el("div", "chips"); d.append(el("span", "", label)); for (const [text, to] of ids) d.append(btn(text, "", () => { libQ = to; q.value = to; libOpen = null; show(); })); return d; };
+    if (terms.length) res.append(el("div", "lhead", `Terms (${terms.length})`));
+    for (const t of terms.slice(0, 60)) res.append(row("t:" + t.id, t.grc, t.en, t.status, () => more(P(t.lit && "Word for word: " + t.lit), P((STATUS[t.status] || "") + " · " + t.family), P(t.why),
+      ...t.cites.map(c => { const p = el("p"); p.append(el("span", "g", c.grc), document.createTextNode(" “" + c.en + "” (" + c.at + ")")); return p; }),
+      links("Skills: ", LIB.skills.filter(k => k.terms.includes(t.id)).map(k => [k.name, k.name])))));
+    if (terms.length > 60) res.append(el("div", "hint", `…and ${terms.length - 60} more: type more letters.`));
+    if (phrases.length) res.append(el("div", "lhead", `Phrases (${phrases.length})`));
+    for (const p of phrases.slice(0, 40)) res.append(row("p:" + p.grc, p.grc, p.en, "", () => more(P(p.section), P(p.note))));
+    if (skills.length) res.append(el("div", "lhead", `Skills (${skills.length})`));
+    for (const k of skills.slice(0, 40)) res.append(row("k:" + k.id, k.grc || k.name, k.name + " · " + k.domain, "", () => more(P(k.about), P(k.ages[0] != null ? `Ages ${k.ages[0]} to ${k.ages[1]}` : ""), ...k.can.map(c => P("• " + c)),
+      links("Terms: ", k.terms.map(id => termById.get(id)).filter(Boolean).map(t => [t.grc.split(";")[0], t.grc.split(";")[0]])))));
+    if (!terms.length && !phrases.length && !skills.length) res.append(el("div", "hint", "Nothing in the library for that. In a line's editor, write the English into the Greek and press Check with AI."));
+  };
+  q.type = "search"; q.oninput = () => { libQ = q.value; libOpen = null; show(); };
+  for (const d of [...new Set(LIB.skills.map(k => k.domain))]) chips.append(btn(d, "", () => { libQ = "domain:" + d; q.value = libQ; libOpen = null; show(); }));
+  box.append(q, chips, res); show(); return box;
 }
 function changes() {          // what differs from the script as published, in a form that can be read or merged back
   const out = [];
@@ -561,7 +605,7 @@ function propose(r, request) {          // show what would be done; nothing chan
 async function command() {
   const box = $("agentIn"), text = box.value.trim(); if (!text) return;
   $("agentGo").disabled = true; agentPanel([el("div", "reply", "Working out what to do…")]);
-  try { const r = await ai(AGENT, {request: text, film: outline()}, 3000, ROUTER); if (r) { propose(r, text); box.value = ""; } else agentPanel([]); }
+  try { const r = await ai(AGENT, {request: text, film: outline(), ...libraryFor()}, 3000, ROUTER); if (r) { propose(r, text); box.value = ""; } else agentPanel([]); }
   catch (err) { if (!/budget/.test(err.message)) impasse("error", text, {error: err.message}); agentPanel([el("div", "bad", "AI: " + err.message), btn("Close", "", () => agentPanel([]))]); }
   $("agentGo").disabled = false;
 }
@@ -569,6 +613,7 @@ $("agentGo").onclick = command; $("agentIn").addEventListener("keydown", e => { 
 $("bOrder").onclick = () => { order = order === "story" ? "place" : "story"; draw(); };
 $("bMac").onclick = () => { S.macrons = !S.macrons; save(); draw(); };
 $("bKey").onclick = aiPanel; $("meter").onclick = aiPanel;
+$("bLib").onclick = () => { const d = $("lib"); if (!d) return; d.open = true; d.scrollIntoView({behavior: "smooth", block: "start"}); const i = d.querySelector("input"); if (i) i.focus(); };
 $("bPrint").onclick = () => window.print();
 $("bExport").onclick = () => {
   const data = {film: F.id, version: F.version, saved: new Date().toISOString(), changes: changes(), takes: takeLog(), impasses: impasses(), state: S};
