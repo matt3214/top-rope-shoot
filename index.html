@@ -48,7 +48,11 @@ h3{font-size:11.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--di
 .mini{font-size:12px;padding:4px 9px}
 .tap{cursor:pointer;border-radius:6px}.tap:active{background:#eef1f5}
 .line.tap{padding-right:26px}.pen{position:absolute;right:2px;top:4px;color:#9aa4b2;font-size:15px}
-.changedA{background:#eefbf0}
+.changedS{box-shadow:inset 0 0 0 1px #b7e3c0}
+.pen2{color:#9aa4b2;font-size:14px;font-weight:400}
+.shot.cut{display:flex;gap:10px;align-items:center;opacity:.65;padding:6px 12px}.shot.cut .sid{font-size:15px}
+.field{display:flex;flex-direction:column;gap:2px;font-size:12px;color:var(--dim)}
+.field input{font:16px system-ui,sans-serif;color:var(--ink);padding:8px;border:1px solid var(--line);border-radius:8px;width:100%}
 .addline{margin:2px 0 0 34px;color:var(--dim)}
 .hint{font-size:12.5px;color:var(--dim);margin:8px 2px}
 .editor{background:#f3f6fb;border:1px solid #c7d2e3;border-radius:10px;padding:10px;margin:8px 0;display:flex;flex-direction:column;gap:8px}
@@ -100,7 +104,7 @@ input.notes{flex:1 1 100%;font:inherit;font-size:14px;padding:7px 9px;border:1px
 <script src="film.js"></script>
 <script>
 "use strict";
-const F = window.FILM, KEY = "shoot:" + F.id, BLANK = () => ({lines: {}, shots: {}, added: {}, takes: {}, checks: {}, macrons: true});
+const F = window.FILM, KEY = "shoot:" + F.id, BLANK = () => ({lines: {}, shots: {}, added: {}, takes: {}, checks: {}, scenes: {}, newShots: {}, shotOrder: {}, lineOrder: {}, macrons: true});
 let S = load(), order = "story", open = null;          // open: the one line or shot whose editor is showing
 function load() {
   let s; try { s = Object.assign(BLANK(), JSON.parse(localStorage.getItem(KEY) || "{}")); } catch (e) { s = BLANK(); }
@@ -111,7 +115,24 @@ function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e
 function el(tag, cls, text) { const x = document.createElement(tag); if (cls) x.className = cls; if (text != null) x.textContent = text; return x; }
 function btn(text, cls, fn) { const b = el("button", cls, text); b.type = "button"; b.onclick = fn; return b; }
 const $ = id => document.getElementById(id);
-const allShots = () => F.scenes.flatMap(s => s.shots.map(x => ({scene: s, shot: x})));
+// Scenes and shots as they now stand: the published ones with this device's changes laid over, new shots added, in the chosen order.
+const inOrder = (all, ord) => { if (!ord) return all; const pos = id => { const k = ord.indexOf(id); return k < 0 ? 1e9 : k; }; return all.slice().sort((a, b) => pos(a.id) - pos(b.id)); };
+const shotsOf = s => inOrder(s.shots.concat(S.newShots[s.id] || []), S.shotOrder[s.id]);
+const pick = (o, x, k) => o[k] != null ? o[k] : (x[k] || "");
+function shotNow(x) { const o = S.shots[x.id] || {}; return {id: x.id, size: pick(o, x, "size"), angle: pick(o, x, "angle"), action: pick(o, x, "action"), note: pick(o, x, "note"), run: o.run || null, del: !!o.del,
+  changed: ["size", "angle", "action", "note", "run"].some(k => o[k] != null)}; }
+function sceneNow(s) { const o = S.scenes[s.id] || {}; return {title: o.title != null ? o.title : s.title, where: o.where != null ? o.where : s.where, kit: o.kit || s.kit || [], changed: Object.keys(o).length > 0}; }
+const sceneOf = x => F.scenes.find(s => shotsOf(s).includes(x));
+const liveShots = s => shotsOf(s).filter(x => !shotNow(x).del);
+const allShots = () => F.scenes.flatMap(s => liveShots(s).map(x => ({scene: s, shot: x})));
+function moveIn(list, id, d) { const k = list.indexOf(id), j = k + d; if (k >= 0 && j >= 0 && j < list.length) [list[k], list[j]] = [list[j], list[k]]; return list; }
+function newShot(s, after) {            // a new empty shot in a scene, numbered with the next free letter
+  const num = s.id.slice(1), last = Math.max(64, ...shotsOf(s).map(o => o.id.charCodeAt(num.length) || 64));
+  const n = {id: num + String.fromCharCode(last + 1), size: "medium", angle: "front", action: "…", note: "", lines: [], added: true};
+  (S.newShots[s.id] = S.newShots[s.id] || []).push(n);
+  const ids = shotsOf(s).map(o => o.id).filter(id => id !== n.id); ids.splice(after ? ids.indexOf(after) + 1 : ids.length, 0, n.id); S.shotOrder[s.id] = ids;
+  return n;
+}
 const takesOf = x => S.takes[x.id] = S.takes[x.id] || {list: [], versions: [], notes: ""};
 
 // A line as it now stands: the original, with whatever has been changed on this device laid over it.
@@ -122,9 +143,10 @@ function lineNow(l) {
           grc: e.grc != null ? e.grc : (S.macrons && l.grc_m || l.grc), plain: e.grc != null ? e.grc : l.grc,
           changed: e.grc != null || e.en != null || !!e.who, was: e.grc != null ? l.grc : null};
 }
-function linesOf(x) { return x.lines.concat(S.added[x.id] || []); }
+function linesOf(x) { return inOrder(x.lines.concat(S.added[x.id] || []), S.lineOrder[x.id]); }
 function patch(id, k, v) { (S.lines[id] = S.lines[id] || {})[k] = v; }
-function runOf(x) {
+const runOf = x => (S.shots[x.id] || {}).run || autoRun(x);          // seconds the shot must last: set by hand, or worked out from its lines
+function autoRun(x) {
   const ls = linesOf(x).map(lineNow).filter(l => !l.del);
   return Math.max(5, Math.ceil(ls.reduce((t, l) => t + 1.35 + 0.075 * [...l.plain].filter(c => /\p{L}/u.test(c)).length, 2)));
 }
@@ -143,7 +165,7 @@ function useScript(x, v) {            // put a take's script back as the current
 
 function checklist(items, group) {
   const ul = el("ul", "check");
-  items.forEach((t, k) => { const li = el("li"), lab = el("label"), c = el("input"); c.type = "checkbox"; const key = group + ":" + k;
+  items.forEach((t, k) => { const li = el("li"), lab = el("label"), c = el("input"); c.type = "checkbox"; const key = group + ":" + t;
     c.checked = !!S.checks[key]; c.onchange = () => { S.checks[key] = c.checked; save(); }; lab.append(c, el("span", "", t)); li.append(lab); ul.append(li); });
   return ul;
 }
@@ -193,15 +215,15 @@ const TO_GREEK = `
 Task: put "english" into Koine Greek for this place in the film, to be said by "speaker" while "shot.on_screen" happens. If "current_greek" is given, stay close to it where it is already right; "original" is the line as first written and corpus-checked, a good model of the film's style. Match the wording of the other lines in "scene_lines" for things already named.
 JSON: {"grc": the Greek line, "en": a close English rendering of your Greek, "note": one sentence on any choice worth knowing}.`;
 function frame(x, l, raw) {          // everything the model is told about the place of a line in the film
-  const s = F.scenes.find(s => s.shots.includes(x)), say = o => ({speaker: o.who === "L" ? "teacher" : "belayer", grc: o.plain, en: o.en});
+  const s = sceneOf(x), sh = shotNow(x), say = o => ({speaker: o.who === "L" ? "teacher" : "belayer", grc: o.plain, en: o.en});
   const seen = new Set(), terms = [];
   for (const sc of [s, ...F.scenes]) for (const w of sc.words) if (!seen.has(w[0])) { seen.add(w[0]); terms.push({grc: w[0], en: w[2], scene: sc.title}); }
   const filmed = takesOf(x).versions.map((v, k) => ({script: "s" + (k + 1), takes: takesOf(x).list.map((tk, j) => tk.v === k ? j + 1 : 0).filter(Boolean), line: (v.find(o => o.id === l.id) || {}).grc || null})).filter(o => o.takes.length);
   return {film: F.title_en, about: "One teacher (Matthew) speaks to the camera, addressing the viewers in the plural (ὑμεῖς), and climbs. His friend, the cameraman, belays him and gives only the short replies to the climbing calls.",
-          scene: s.title, scenes_of_the_film: F.scenes.map(o => o.title),
-          shot: {id: x.id, framing: x.size + ", " + x.angle, on_screen: (S.shots[x.id] || {}).action || x.action, note: x.note || null},
+          scene: sceneNow(s).title, place: sceneNow(s).where, scenes_of_the_film: F.scenes.map(o => sceneNow(o).title),
+          shot: {id: x.id, framing: sh.size + ", " + sh.angle, on_screen: sh.action, note: sh.note || null},
           speaker: l.who === "L" ? "teacher" : "belayer",
-          scene_lines: s.shots.flatMap(o => linesOf(o).map(lineNow).filter(q => !q.del).map(q => q.id === l.id ? {this_line: true} : {shot: o.id, ...say(q)})),
+          scene_lines: liveShots(s).flatMap(o => linesOf(o).map(lineNow).filter(q => !q.del).map(q => q.id === l.id ? {this_line: true} : {shot: o.id, ...say(q)})),
           terms,
           original: raw.added ? null : {grc: raw.grc, en: raw.en, note: "the line as first written; it passed a check against a corpus of classical and Koine Greek"},
           filmed_so_far: filmed};
@@ -274,18 +296,44 @@ function lineEditor(x, raw, l) {           // the form that replaces a line whil
   if (raw.added) row.append(btn("Remove line", "danger", () => { S.added[x.id] = S.added[x.id].filter(a => a !== raw); open = null; save(); draw(); }));
   else { row.append(btn("Cut line", "danger", () => { patch(l.id, "del", true); open = null; save(); draw(); }));
     if (l.changed) row.append(btn("Back to original", "", () => { S.lines[l.id] = {}; open = null; save(); draw(); })); }
+  const mv = d => () => { S.lineOrder[x.id] = moveIn(linesOf(x).map(o => o.id), l.id, d); save(); draw(); };
+  if (linesOf(x).length > 1 && raw.grc !== "…") row.append(btn("↑", "", mv(-1)), btn("↓", "", mv(1)));
   f.append(w, g, e); if (!raw.added) f.append(el("div", "orig", "Original: " + raw.grc)); f.append(...aiTools(x, l, raw, g, e), row);
   setTimeout(() => g.focus(), 0); return f;
 }
+function field(label, node) { const w = el("label", "field"); w.append(el("span", "", label), node); return w; }
+function input(value, ph) { const i = el("input"); i.value = value == null ? "" : value; if (ph) i.placeholder = ph; i.autocapitalize = "off"; return i; }
+function shotEditor(s, x, v) {          // everything about a shot but its lines: how it is framed, what is seen, how long, where it comes
+  const f = el("div", "editor"), size = input(v.size), angle = input(v.angle), seen = area(v.action === "…" ? "" : v.action, "", 4), note = area(v.note, "", 2), run = input(v.run || "", "auto: " + autoRun(x));
+  run.type = "number"; run.min = 1; run.inputMode = "numeric";
+  const keep = () => { const o = S.shots[x.id] = S.shots[x.id] || {}, set = (k, val) => { if (val === (x[k] || "")) delete o[k]; else o[k] = val; };
+    set("size", size.value.trim()); set("angle", angle.value.trim()); set("action", seen.value.trim() || "…"); set("note", note.value.trim());
+    const n = parseInt(run.value, 10); if (n > 0) o.run = n; else delete o.run; };
+  const ids = () => shotsOf(s).map(o => o.id), row = el("div", "row"), row2 = el("div", "row");
+  row.append(btn("Save", "on", () => { keep(); open = null; save(); draw(); }), btn("Cancel", "", () => { open = null; draw(); }));
+  row2.append(btn("↑ Earlier", "", () => { keep(); S.shotOrder[s.id] = moveIn(ids(), x.id, -1); save(); draw(); }), btn("↓ Later", "", () => { keep(); S.shotOrder[s.id] = moveIn(ids(), x.id, 1); save(); draw(); }),
+    btn("+ Shot after", "", () => { keep(); open = {shot: newShot(s, x.id).id}; save(); draw(); }),
+    btn("Cut shot", "danger", () => { if (x.added && !takesOf(x).list.length) { S.newShots[s.id] = S.newShots[s.id].filter(o => o !== x); delete S.shots[x.id]; } else { keep(); S.shots[x.id].del = true; } open = null; save(); draw(); }));
+  if (v.changed && !x.added) row2.append(btn("Back to original", "", () => { S.shots[x.id] = {}; open = null; save(); draw(); }));
+  f.append(field("Framing", size), field("Camera", angle), field("What is seen", seen), field("Note for the shoot", note), field("Length in seconds (empty: worked out from the lines)", run), row, row2);
+  return f;
+}
+function sceneEditor(s, v) {
+  const f = el("div", "editor"), title = input(v.title), where = input(v.where), kit = area(v.kit.join("\n"), "", Math.max(3, v.kit.length + 1)), row = el("div", "row");
+  row.append(btn("Save", "on", () => { const o = {}, k = kit.value.split("\n").map(a => a.trim()).filter(Boolean);
+    if (title.value.trim() && title.value.trim() !== s.title) o.title = title.value.trim(); if (where.value.trim() && where.value.trim() !== s.where) o.where = where.value.trim();
+    if (JSON.stringify(k) !== JSON.stringify(s.kit || [])) o.kit = k; S.scenes[s.id] = o; open = null; save(); draw(); }), btn("Cancel", "", () => { open = null; draw(); }));
+  if (v.changed) row.append(btn("Back to original", "", () => { delete S.scenes[s.id]; open = null; save(); draw(); }));
+  f.append(field("Scene title", title), field("Place", where), field("Equipment, one thing to a line", kit), row); return f;
+}
 function drawShot(s, x) {
-  const card = el("div", "shot"), head = el("div", "head"), ov = S.shots[x.id] || {}, action = ov.action != null ? ov.action : x.action;
-  head.append(el("span", "sid", x.id), el("span", "frame", `${x.size} · ${x.angle}`), el("span", "run", runOf(x) + " s +")); card.append(head);
-  if (open && open.shot === x.id) {
-    const f = el("div", "editor"), t = area(action, "", 4), row = el("div", "row");
-    row.append(btn("Save", "on", () => { const v = t.value.trim(); if (v === x.action) delete (S.shots[x.id] || {}).action; else (S.shots[x.id] = S.shots[x.id] || {}).action = v; open = null; save(); draw(); }), btn("Cancel", "", () => { open = null; draw(); }));
-    f.append(t, row); card.append(f); setTimeout(() => t.focus(), 0);
-  } else { const a = el("div", "action tap" + (ov.action != null ? " changedA" : ""), action); a.onclick = () => { open = {shot: x.id}; draw(); }; card.append(a); }
-  if (x.note) card.append(el("div", "note", x.note));
+  const v = shotNow(x), card = el("div", "shot" + (v.changed || x.added ? " changedS" : "")), head = el("div", "head tap");
+  if (v.del) { card.className = "shot cut noprint"; card.append(el("span", "sid", x.id), el("span", "frame", "cut · " + v.action.slice(0, 70)), btn("put back", "mini", () => { delete S.shots[x.id].del; save(); draw(); })); return card; }
+  head.append(el("span", "sid", x.id), el("span", "frame", `${v.size} · ${v.angle}`), el("span", "run", runOf(x) + " s +" + (v.run ? " (set)" : "")), el("span", "pen2 noprint", "✎")); card.append(head);
+  head.onclick = () => { open = {shot: x.id}; draw(); };
+  if (open && open.shot === x.id) card.append(shotEditor(s, x, v));
+  else { const a = el("div", "action tap", v.action); a.onclick = () => { open = {shot: x.id}; draw(); }; card.append(a); }
+  if (v.note) card.append(el("div", "note", v.note));
   for (const raw of linesOf(x)) {
     const l = lineNow(raw);
     if (open && open.line === l.id) { card.append(lineEditor(x, raw, l)); continue; }
@@ -302,9 +350,12 @@ function drawShot(s, x) {
   return card;
 }
 function drawScene(s) {
-  const box = el("section"), h = el("h2", "", `${s.id.slice(1)} · ${s.title} `); h.append(el("small", "", `— ${s.where}`)); box.append(h);
-  if (s.kit && s.kit.length) { box.append(el("h3", "", "Equipment for this scene"), checklist(s.kit, "kit" + s.id)); }
-  for (const x of s.shots) box.append(drawShot(s, x));
+  const v = sceneNow(s), box = el("section"), h = el("h2", "tap", `${s.id.slice(1)} · ${v.title} `); h.append(el("small", "", `— ${v.where}`), el("span", "pen2 noprint", " ✎")); box.append(h);
+  h.onclick = () => { open = {scene: s.id}; draw(); };
+  if (open && open.scene === s.id) box.append(sceneEditor(s, v));
+  if (v.kit.length) { box.append(el("h3", "", "Equipment for this scene"), checklist(v.kit, "kit" + s.id)); }
+  for (const x of shotsOf(s)) box.append(drawShot(s, x));
+  box.append(btn("+ shot", "noprint mini", () => { open = {shot: newShot(s).id}; save(); draw(); }));
   if (s.words && s.words.length) { const d = el("details"), w = el("div", "words"); d.append(el("summary", "", "Words for what is in shot (optional)"));
     for (const [g, gm, en] of s.words) { const r = el("div"); r.append(el("span", "", S.macrons ? gm : g), document.createTextNode(" " + en)); w.append(r); } d.append(w); box.append(d); }
   return box;
@@ -316,10 +367,10 @@ function draw() {
   const sec = (k, title, body) => { const d = el("details"); d.dataset.k = k; d.open = wasOpen.has(k); d.append(el("summary", "", title), body); return d; };
   const who = el("ul"); for (const [k, v] of Object.entries(F.people)) { const li = el("li"); li.append(el("b", "", k + " "), document.createTextNode(v)); who.append(li); }
   const rules = el("ul"); F.rules.forEach(r => rules.append(el("li", "", r)));
-  const by = new Map(); for (const s of F.scenes) { if (!by.has(s.where)) by.set(s.where, []); by.get(s.where).push(s); }
-  const places = el("div"); for (const [w, ss] of by) { const p = el("div", "place"); p.append(el("b", "", ss.map(s => s.id.slice(1)).join(", ") + " "), document.createTextNode(w + ": " + ss.flatMap(s => s.shots.map(x => x.id)).join(" "))); places.append(p); }
+  const by = new Map(); for (const s of F.scenes) { const w = sceneNow(s).where; if (!by.has(w)) by.set(w, []); by.get(w).push(s); }
+  const places = el("div"); for (const [w, ss] of by) { const p = el("div", "place"); p.append(el("b", "", ss.map(s => s.id.slice(1)).join(", ") + " "), document.createTextNode(w + ": " + ss.flatMap(s => liveShots(s).map(x => x.id)).join(" "))); places.append(p); }
   app.append(sec("who", "Who", who), sec("bring", "Bring (whole shoot)", checklist(F.kit, "bring")), sec("rules", "On every shot", rules), sec("places", "Shooting order by place", places));
-  app.append(el("div", "hint noprint", "Tap a line or a shot's directions to change it. Each take remembers the script it was filmed with."));
+  app.append(el("div", "hint noprint", "Tap a line, a shot or a scene heading to change it. Each take remembers the script it was filmed with."));
   for (const s of (order === "story" ? F.scenes : [...by.values()].flat())) app.append(drawScene(s));
   progress(); window.scrollTo(0, y);
 }
@@ -330,7 +381,15 @@ function changes() {          // what differs from the script as published, in a
       if (raw.added) out.push({shot: shot.id, added: true, who: raw.who, grc: raw.grc, en: raw.en});
       else if (l.del) out.push({line: l.id, shot: shot.id, cut: true, was: raw.grc});
       else if (l.changed) out.push({line: l.id, shot: shot.id, who: l.who, was: raw.grc, grc: l.plain, was_en: raw.en, en: l.en}); }
-    if ((S.shots[shot.id] || {}).action != null) out.push({shot: shot.id, was_action: shot.action, action: S.shots[shot.id].action});
+  }
+  for (const s of F.scenes) {
+    if (Object.keys(S.scenes[s.id] || {}).length) out.push({scene: s.id, ...S.scenes[s.id]});
+    if (S.shotOrder[s.id] && S.shotOrder[s.id].join() !== s.shots.map(x => x.id).join()) out.push({scene: s.id, shot_order: shotsOf(s).filter(x => !shotNow(x).del).map(x => x.id)});
+    for (const x of shotsOf(s)) { const o = S.shots[x.id] || {}, v = shotNow(x);
+      if (x.added) { if (!v.del) out.push({shot: x.id, scene: s.id, new_shot: true, framing: v.size, camera: v.angle, seen: v.action, note: v.note, seconds: v.run}); }
+      else if (v.del) out.push({shot: x.id, cut_shot: true});
+      else if (v.changed) out.push({shot: x.id, ...o}); }
+    for (const x of shotsOf(s)) if (S.lineOrder[x.id]) out.push({shot: x.id, line_order: linesOf(x).map(l => l.id)});
   }
   return out;
 }
